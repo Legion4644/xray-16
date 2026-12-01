@@ -70,6 +70,9 @@ void LogSamplerRequest(const char* name, int stage, int address) {
 
 void LogSamplerBinding(int stage, unsigned sampler_id) {
     if (!s_file) return;
+    static unsigned s_n = 0;
+    if (s_n >= 20000) return;
+    ++s_n;
 
     GLint wrap_s = 0, wrap_t = 0;
     if (sampler_id) {
@@ -84,6 +87,9 @@ void LogSamplerBinding(int stage, unsigned sampler_id) {
 
 void LogVertexAttribute(const char* semantic, int location, int size, int type, int normalized) {
     if (!s_file) return;
+    static unsigned s_n = 0;
+    if (s_n >= 20000) return;
+    ++s_n;
     fprintf(s_file, "VERTEX semantic=%s location=%d size=%d type=0x%X normalized=%d\n",
             semantic, location, size, (unsigned)type, normalized);
     fflush(s_file);
@@ -91,6 +97,9 @@ void LogVertexAttribute(const char* semantic, int location, int size, int type, 
 
 void LogLightStatic(int bStatic, int bShadow) {
     if (!s_file) return;
+    static unsigned s_n = 0;
+    if (s_n >= 2000) return;
+    ++s_n;
     fprintf(s_file, "LIGHT bStatic=%d bShadow=%d\n", bStatic, bShadow);
     fflush(s_file);
 }
