@@ -140,14 +140,14 @@ void CBlender_BmmD::CompileProgrammable(CBlender_Compile& C) const
     case SE_R1_NORMAL_HQ:
         C.r_Pass("impl_dt", "impl_dt", TRUE);
         C.r_Sampler("s_base", C.L_textures[0]);
-        C.r_Sampler("s_lmap", C.L_textures[1]);
+        C.r_Sampler("s_lmap", C.L_textures[1], false, D3DTADDRESS_CLAMP);
         C.r_Sampler("s_detail", oT2_Name);
         C.r_End();
         break;
     case SE_R1_NORMAL_LQ:
         C.r_Pass("impl_dt", "impl_dt", TRUE);
         C.r_Sampler("s_base", C.L_textures[0]);
-        C.r_Sampler("s_lmap", C.L_textures[1]);
+        C.r_Sampler("s_lmap", C.L_textures[1], false, D3DTADDRESS_CLAMP);
         C.r_Sampler("s_detail", oT2_Name);
         C.r_End();
         break;
@@ -168,7 +168,7 @@ void CBlender_BmmD::CompileProgrammable(CBlender_Compile& C) const
     case SE_R1_LMODELS:
         C.r_Pass("impl_l", "impl_l", FALSE);
         C.r_Sampler("s_base", C.L_textures[0]);
-        C.r_Sampler("s_lmap", C.L_textures[1]);
+        C.r_Sampler("s_lmap", C.L_textures[1], false, D3DTADDRESS_CLAMP);
         C.r_End();
         break;
     }
