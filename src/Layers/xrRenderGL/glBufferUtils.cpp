@@ -166,9 +166,7 @@ void IterVertexDeclaration(const VertexElement* dxdecl, F&& callback)
 
         location += desc.UsageIndex;
         std::string semantic = "TEXCOORD" + std::to_string(desc.UsageIndex);
-        LightDiag::LogVertexAttribute(semantic.c_str(), location, type, normalized);
-        std::string semantic = "TEXCOORD" + std::to_string(desc.UsageIndex);
-        LightDiag::LogVertexAttribute(semantic.c_str(), location, size, normalized);
+        LightDiag::LogVertexAttribute(semantic.c_str(), location, size, type, normalized);
         callback(location, size, type, normalized, desc.Offset, desc.Stream);
     }
 }
