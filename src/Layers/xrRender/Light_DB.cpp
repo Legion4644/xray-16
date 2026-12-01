@@ -166,7 +166,7 @@ void CLight_DB::add_light(light* L)
         L->flags.bShadow = FALSE;
     if (L->flags.bStatic && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS))
         return;
-        LightDiag::LogLightStatic(L->flags.bStatic, (L->type == IRender_Light::LT_POINT));
+        LightDiag::LogLightStatic(L->flags.bStatic, L->flags.bShadow);
     LightDiag::LogLightStatic(L->flags.bStatic, L->flags.bShadow);
     L->Export(package);
 #endif
