@@ -1,3 +1,4 @@
+#include "stdafx.h"
 #include "glLightDiag.h"
 #include <SDL2/SDL_opengles2.h>
 #include <cstdio>
@@ -23,7 +24,6 @@ static void ensure_open() {
     if (!is_enabled()) return;
     s_file = fopen(kLogPath, "w");
     if (!s_file) {
-        // fallback: try stderr
         s_file = stderr;
     }
 }
