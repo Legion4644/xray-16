@@ -1,5 +1,6 @@
 #include "Layers/xrRenderGL/glLightDiag.h"
 #include "stdafx.h"
+#include "Layers/xrRenderGL/glLightDiag.h"
 
 #include "Layers/xrRender/dxRenderFactory.h"
 #include "Layers/xrRender/dxUIRender.h"

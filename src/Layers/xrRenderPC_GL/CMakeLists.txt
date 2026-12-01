@@ -353,6 +353,7 @@ target_sources(xrRender_GL PRIVATE
     ../xrRenderGL/glSH_Texture.cpp
     ../xrRenderGL/glState.cpp
     ../xrRenderGL/glLightDiag.cpp
+    ../xrRenderGL/glLightDiag.cpp
     ../xrRenderGL/glState.h
     ../xrRenderGL/glStateUtils.cpp
     ../xrRenderGL/glStateUtils.h

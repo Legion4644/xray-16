@@ -1,5 +1,7 @@
 #include "Layers/xrRenderGL/glLightDiag.h"
 #include "stdafx.h"
+#include "glLightDiag.h"
+#include <string>
 #include <string>
 #include "Layers/xrRender/BufferUtils.h"
 
@@ -164,6 +166,8 @@ void IterVertexDeclaration(const VertexElement* dxdecl, F&& callback)
 
         location += desc.UsageIndex;
         LightDiag::LogVertexAttribute("TEXCOORD" + std::to_string(desc.UsageIndex), location, type, normalized);
+        std::string semantic = "TEXCOORD" + std::to_string(desc.UsageIndex);
+        LightDiag::LogVertexAttribute(semantic.c_str(), location, size, normalized);
         callback(location, size, type, normalized, desc.Offset, desc.Stream);
     }
 }
