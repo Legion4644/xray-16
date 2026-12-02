@@ -1,5 +1,10 @@
 #include "stdafx.h"
 
+#if defined(XRAY_PIXELREAD_DEBUG)
+extern void pixelread_dump_precombine(unsigned int, int, int);
+extern void pixelread_dump_postcombine(unsigned int, int, int);
+#endif
+
 #include "xrCore/Threading/TaskManager.hpp"
 
 #include "xrEngine/IGame_Persistent.h"
@@ -378,7 +383,13 @@ void CRender::Render()
     // Postprocess
     {
         PIX_EVENT(DEFER_LIGHT_COMBINE);
+#if defined(XRAY_PIXELREAD_DEBUG)
+        pixelread_dump_precombine(Target->get_base_rt(), Device.dwWidth, Device.dwHeight);
+#endif
         Target->phase_combine();
+#if defined(XRAY_PIXELREAD_DEBUG)
+        pixelread_dump_postcombine(Target->get_base_rt(), Device.dwWidth, Device.dwHeight);
+#endif
     }
 
     VERIFY(dsgraph.mapDistort.empty());

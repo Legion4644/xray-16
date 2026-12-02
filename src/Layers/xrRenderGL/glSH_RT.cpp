@@ -1,4 +1,11 @@
 #include "stdafx.h"
+
+#if defined(XRAY_PIXELREAD_DEBUG)
+// declaracoes em escopo GLOBAL (as definitions estao no EOF, tambem globais)
+void pixelread_register(const char*, unsigned int);
+void pixelread_dump_precombine(unsigned int, int, int);
+void pixelread_dump_postcombine(unsigned int, int, int);
+#endif
 #pragma hdrstop
 
 #include <array>
@@ -94,6 +101,9 @@ void CRT::create(LPCSTR Name, u32 w, u32 h, D3DFORMAT f, u32 SampleCount /*= 1*/
 
     pTexture = RImplementation.Resources->_CreateTexture(Name);
     pTexture->surface_set(target, pRT);
+#if defined(XRAY_PIXELREAD_DEBUG)
+    ::pixelread_register(Name, pRT);
+#endif
     pTexture->size_set(w, h);
 
     // OpenGL doesn't differentiate between color and depth targets
@@ -162,3 +172,127 @@ void resptrcode_crt::create(LPCSTR Name, u32 w, u32 h, D3DFORMAT f, u32 SampleCo
     _set(RImplementation.Resources->_CreateRT(Name, w, h, f, SampleCount, 1, flags));
 }
 } // namespace xray::render::RENDER_NAMESPACE
+
+// ===== PIXELREAD HARNESS (debug-only; ausente em release por macro) =====
+// Definicoes em escopo GLOBAL (fora do namespace), casando as fwd-decls do topo.
+#if defined(XRAY_PIXELREAD_DEBUG)
+#include <cstdio>
+#include <cstring>
+namespace {
+    struct PRSlot { const char* name; unsigned int tex; };
+    static PRSlot g_pr_slots[3] = {
+        { "$user$position", 0u },
+        { "$user$normal",   0u },
+        { "$user$accum",    0u },
+    };
+    static bool g_pr_checked = false, g_pr_on = false, g_pr_do = false;
+    static unsigned int g_pr_frame = 0;
+    static unsigned char g_pr_buf[96 * 96 * 4];
+
+    static void pr_ensure() {
+        if (!g_pr_checked) {
+            g_pr_checked = true;
+            FILE* f = fopen("/storage/emulated/0/XRay/enable_pixelread.txt", "rb");
+            g_pr_on = (f != nullptr);
+            if (f) fclose(f);
+        }
+    }
+    static const char* pr_pose() {
+        static char tag[8] = "none";
+        FILE* f = fopen("/storage/emulated/0/XRay/pixelread_tag.txt", "rb");
+        if (f) { if (fscanf(f, "%7s", tag) != 1) std::strcpy(tag, "none"); fclose(f); }
+        return tag;
+    }
+    static unsigned int pr_find(const char* n) {
+        for (auto& s : g_pr_slots) if (s.name && std::strcmp(s.name, n) == 0) return s.tex;
+        return 0u;
+    }
+    static void pr_read(const char* pose, const char* alvo, unsigned int tex, int w, int h, bool screen) {
+        int cx = (w > 96 ? w / 2 - 48 : 0);
+        int cy = (h > 96 ? h / 2 - 48 : 0);
+        int rw = (w > 96 ? 96 : w), rh = (h > 96 ? 96 : h);
+        if (rw <= 0 || rh <= 0) return;
+
+        bool ok = false;
+        GLuint prev_draw = 0, prev_read = 0, prev_tex = 0, fbo = 0;
+        GLint prev_active = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, reinterpret_cast<GLint*>(&prev_draw));
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,  reinterpret_cast<GLint*>(&prev_read));
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,        reinterpret_cast<GLint*>(&prev_tex));
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
+
+        do {
+            if (screen) {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            } else {
+                if (tex == 0u) { Msg("PIXELREAD pose=%s alvo=%s MISSING_TEX", pose, alvo); break; }
+                glGenFramebuffers(1, &fbo);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+                glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            }
+            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                glReadPixels(cx, cy, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, g_pr_buf);
+                ok = true;
+            } else {
+                Msg("PIXELREAD pose=%s alvo=%s tex=%u FBOSTATUS_FAIL", pose, alvo, tex);
+            }
+        } while (0);
+
+        if (ok) {
+            float lmin = 1e9f, lmax = -1e9f, lsum = 0.f; int near = 0;
+            const int total = rw * rh;
+            for (int i = 0; i < total; ++i) {
+                float r = g_pr_buf[i*4+0], g = g_pr_buf[i*4+1], b = g_pr_buf[i*4+2];
+                float lum = (0.299f*r + 0.587f*g + 0.114f*b) / 255.f;
+                if (lum < lmin) lmin = lum;
+                if (lum > lmax) lmax = lum;
+                lsum += lum;
+                if (lum < 0.02f) ++near;
+            }
+            Msg("PIXELREAD pose=%s alvo=%s tex=%u lum[min=%.3f max=%.3f mean=%.3f] nearblack=%.1f%%",
+                pose, alvo, tex, lmin, lmax, lsum/total, 100.f*near/total);
+            char path[256];
+            std::snprintf(path, sizeof(path), "/storage/emulated/0/XRay/pr_%s_%s.ppm", pose, alvo);
+            FILE* o = fopen(path, "wb");
+            if (o) {
+                std::fprintf(o, "P6\n%d %d\n255\n", rw, rh);
+                for (int i = 0; i < total; ++i) {
+                    fputc(g_pr_buf[i*4+0], o); fputc(g_pr_buf[i*4+1], o); fputc(g_pr_buf[i*4+2], o);
+                }
+                fclose(o);
+            }
+        }
+
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, prev_read);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev_draw);
+        glBindTexture(GL_TEXTURE_2D, prev_tex);
+        glActiveTexture(static_cast<GLenum>(prev_active));
+        if (fbo) glDeleteFramebuffers(1, &fbo);
+    }
+} // namespace
+
+void pixelread_register(const char* name, unsigned int tex) {
+    if (!name) return;
+    for (auto& s : g_pr_slots) if (s.name && std::strcmp(s.name, name) == 0) { s.tex = tex; return; }
+}
+void pixelread_dump_precombine(unsigned int base_rt, int w, int h) {
+    pr_ensure();
+    if (!g_pr_on) { g_pr_do = false; return; }
+    if (++g_pr_frame % 30 != 0) { g_pr_do = false; return; }
+    g_pr_do = true;
+    const char* pose = pr_pose();
+    pr_read(pose, "accum",    pr_find("$user$accum"),    w, h, false);
+    pr_read(pose, "pos",      pr_find("$user$position"), w, h, false);
+    pr_read(pose, "norm",     pr_find("$user$normal"),   w, h, false);
+    pr_read(pose, "base_pre", base_rt,                  w, h, false);
+}
+void pixelread_dump_postcombine(unsigned int base_rt, int w, int h) {
+    pr_ensure();
+    if (!g_pr_on || !g_pr_do) return;
+    g_pr_do = false;
+    const char* pose = pr_pose();
+    pr_read(pose, "base_post", base_rt, w, h, false);
+    pr_read(pose, "screen",    0u,      w, h, true);
+}
+#endif // XRAY_PIXELREAD_DEBUG
+// ===== END PIXELREAD HARNESS =====
