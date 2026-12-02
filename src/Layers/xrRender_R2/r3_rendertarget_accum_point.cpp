@@ -105,14 +105,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
     // *****************************	Minimize overdraw	*************************************
     // Select shader (front or back-faces), *** back, if intersect near plane
     cmd_list.set_ColorWriteEnable();
-    #if defined(__ANDROID__) || defined(ANDROID) || defined(PLATFORM_ANDROID)
-    if (bNearIntersect)
-        cmd_list.set_CullMode(CULL_CW); // back
-    else
-        cmd_list.set_CullMode(CULL_CCW); // front
-    #else
     cmd_list.set_CullMode(CULL_CW); // back
-    #endif
     /*
     if (bIntersect)	RCache.set_CullMode		(CULL_CW);		// back
     else			RCache.set_CullMode		(CULL_CCW);		// front
@@ -157,14 +150,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
         //			HW.pDevice->SetSamplerState	( 0, D3DSAMP_MIPMAPLODBIAS, FOURCC_GET4 );
         //		}
 
-        #if defined(__ANDROID__) || defined(ANDROID) || defined(PLATFORM_ANDROID)
-        if (bNearIntersect)
-            cmd_list.set_CullMode(CULL_CW); // back
-        else
-            cmd_list.set_CullMode(CULL_CCW); // front
-        #else
-        cmd_list.set_CullMode(CULL_CW); // back
-        #endif
+    cmd_list.set_CullMode(CULL_CW); // back
         // Render if (light_id <= stencil && z-pass)
         if (!RImplementation.o.msaa)
         {
