@@ -175,9 +175,13 @@ void resptrcode_crt::create(LPCSTR Name, u32 w, u32 h, D3DFORMAT f, u32 SampleCo
 
 // ===== PIXELREAD HARNESS (debug-only; ausente em release por macro) =====
 // Definicoes em escopo GLOBAL (fora do namespace), casando as fwd-decls do topo.
+// 315: medidor corrigido: glGetError, direct_float/direct_half/direct_byte, copy_rgba8 fallback, NOT_REGISTERED.
 #if defined(XRAY_PIXELREAD_DEBUG)
 #include <cstdio>
 #include <cstring>
+#include <cstdint>
+#include <cmath>
+
 namespace {
     struct PRSlot { const char* name; unsigned int tex; };
     static PRSlot g_pr_slots[3] = {
@@ -185,114 +189,367 @@ namespace {
         { "$user$normal",   0u },
         { "$user$accum",    0u },
     };
+
     static bool g_pr_checked = false, g_pr_on = false, g_pr_do = false;
     static unsigned int g_pr_frame = 0;
-    static unsigned char g_pr_buf[96 * 96 * 4];
+
+    static unsigned char g_pr_bbuf[96 * 96 * 4];
+    static float         g_pr_fbuf[96 * 96 * 4];
+    static uint16_t      g_pr_hbuf[96 * 96 * 4];
+
+    static void pr_clear_errors() {
+        GLenum e = 0;
+        do { e = glGetError(); } while (e != 0);
+    }
+
+    static float pr_half_to_float(uint16_t h) {
+        uint32_t sign = (static_cast<uint32_t>(h & 0x8000u)) << 16;
+        uint32_t exp  = (static_cast<uint32_t>(h) >> 10) & 0x1Fu;
+        uint32_t mant = static_cast<uint32_t>(h & 0x03FFu);
+        uint32_t f = 0;
+
+        if (exp == 0) {
+            if (mant == 0) {
+                f = sign;
+            } else {
+                exp = 127u - 15u + 1u;
+                while ((mant & 0x0400u) == 0) {
+                    mant <<= 1;
+                    --exp;
+                }
+                mant &= 0x03FFu;
+                f = sign | (exp << 23) | (mant << 13);
+            }
+        } else if (exp == 0x1Fu) {
+            f = sign | 0x7F800000u | (mant << 13);
+        } else {
+            f = sign | ((exp + 127u - 15u) << 23) | (mant << 13);
+        }
+
+        float out = 0.0f;
+        std::memcpy(&out, &f, sizeof(out));
+        return out;
+    }
+
+    static unsigned char pr_clamp_byte(float v) {
+        if (v <= 0.0f) return 0;
+        if (v >= 1.0f) return 255;
+        return static_cast<unsigned char>(v * 255.0f + 0.5f);
+    }
+
+    static void pr_emit_rgba_float(const char* pose, const char* alvo, unsigned int tex,
+                                   const char* mode, int rw, int rh, const float* rgba) {
+        const int total = rw * rh;
+        float lmin = 1e9f, lmax = -1e9f, lsum = 0.0f;
+        float rmin = 1e9f, rmax = -1e9f;
+        float gmin = 1e9f, gmax = -1e9f;
+        float bmin = 1e9f, bmax = -1e9f;
+        int near = 0;
+
+        for (int i = 0; i < total; ++i) {
+            float r = rgba[i * 4 + 0];
+            float g = rgba[i * 4 + 1];
+            float b = rgba[i * 4 + 2];
+            float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+
+            if (lum < lmin) lmin = lum;
+            if (lum > lmax) lmax = lum;
+            lsum += lum;
+            if (std::fabs(lum) < 0.02f) ++near;
+
+            if (r < rmin) rmin = r; if (r > rmax) rmax = r;
+            if (g < gmin) gmin = g; if (g > gmax) gmax = g;
+            if (b < bmin) bmin = b; if (b > bmax) bmax = b;
+        }
+
+        Msg("PIXELREAD pose=%s alvo=%s tex=%u mode=%s lum[min=%.3f max=%.3f mean=%.3f] nearblack=%.1f%% rgb[min=%.3f/%.3f/%.3f max=%.3f/%.3f/%.3f] readerr=0x0",
+            pose, alvo, tex, mode, lmin, lmax, lsum / static_cast<float>(total),
+            100.0f * static_cast<float>(near) / static_cast<float>(total),
+            rmin, gmin, bmin, rmax, gmax, bmax);
+
+        char path[256];
+        std::snprintf(path, sizeof(path), "/storage/emulated/0/XRay/pr_%s_%s.ppm", pose, alvo);
+        FILE* o = std::fopen(path, "wb");
+        if (o) {
+            std::fprintf(o, "P6\n%d %d\n255\n", rw, rh);
+            for (int i = 0; i < total; ++i) {
+                std::fputc(pr_clamp_byte(rgba[i * 4 + 0]), o);
+                std::fputc(pr_clamp_byte(rgba[i * 4 + 1]), o);
+                std::fputc(pr_clamp_byte(rgba[i * 4 + 2]), o);
+            }
+            std::fclose(o);
+        }
+    }
+
+    static void pr_emit_rgba_half(const char* pose, const char* alvo, unsigned int tex,
+                                  const char* mode, int rw, int rh, const uint16_t* rgba) {
+        const int total = rw * rh;
+        float lmin = 1e9f, lmax = -1e9f, lsum = 0.0f;
+        float rmin = 1e9f, rmax = -1e9f;
+        float gmin = 1e9f, gmax = -1e9f;
+        float bmin = 1e9f, bmax = -1e9f;
+        int near = 0;
+
+        for (int i = 0; i < total; ++i) {
+            float r = pr_half_to_float(rgba[i * 4 + 0]);
+            float g = pr_half_to_float(rgba[i * 4 + 1]);
+            float b = pr_half_to_float(rgba[i * 4 + 2]);
+            float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+
+            if (lum < lmin) lmin = lum;
+            if (lum > lmax) lmax = lum;
+            lsum += lum;
+            if (std::fabs(lum) < 0.02f) ++near;
+
+            if (r < rmin) rmin = r; if (r > rmax) rmax = r;
+            if (g < gmin) gmin = g; if (g > gmax) gmax = g;
+            if (b < bmin) bmin = b; if (b > bmax) bmax = b;
+        }
+
+        Msg("PIXELREAD pose=%s alvo=%s tex=%u mode=%s lum[min=%.3f max=%.3f mean=%.3f] nearblack=%.1f%% rgb[min=%.3f/%.3f/%.3f max=%.3f/%.3f/%.3f] readerr=0x0",
+            pose, alvo, tex, mode, lmin, lmax, lsum / static_cast<float>(total),
+            100.0f * static_cast<float>(near) / static_cast<float>(total),
+            rmin, gmin, bmin, rmax, gmax, bmax);
+
+        char path[256];
+        std::snprintf(path, sizeof(path), "/storage/emulated/0/XRay/pr_%s_%s.ppm", pose, alvo);
+        FILE* o = std::fopen(path, "wb");
+        if (o) {
+            std::fprintf(o, "P6\n%d %d\n255\n", rw, rh);
+            for (int i = 0; i < total; ++i) {
+                std::fputc(pr_clamp_byte(pr_half_to_float(rgba[i * 4 + 0])), o);
+                std::fputc(pr_clamp_byte(pr_half_to_float(rgba[i * 4 + 1])), o);
+                std::fputc(pr_clamp_byte(pr_half_to_float(rgba[i * 4 + 2])), o);
+            }
+            std::fclose(o);
+        }
+    }
+
+    static void pr_emit_rgba_byte(const char* pose, const char* alvo, unsigned int tex,
+                                  const char* mode, int rw, int rh, const unsigned char* rgba) {
+        const int total = rw * rh;
+        float lmin = 1e9f, lmax = -1e9f, lsum = 0.0f;
+        float rmin = 1e9f, rmax = -1e9f;
+        float gmin = 1e9f, gmax = -1e9f;
+        float bmin = 1e9f, bmax = -1e9f;
+        int near = 0;
+
+        for (int i = 0; i < total; ++i) {
+            float r = static_cast<float>(rgba[i * 4 + 0]) / 255.0f;
+            float g = static_cast<float>(rgba[i * 4 + 1]) / 255.0f;
+            float b = static_cast<float>(rgba[i * 4 + 2]) / 255.0f;
+            float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+
+            if (lum < lmin) lmin = lum;
+            if (lum > lmax) lmax = lum;
+            lsum += lum;
+            if (std::fabs(lum) < 0.02f) ++near;
+
+            if (r < rmin) rmin = r; if (r > rmax) rmax = r;
+            if (g < gmin) gmin = g; if (g > gmax) gmax = g;
+            if (b < bmin) bmin = b; if (b > bmax) bmax = b;
+        }
+
+        Msg("PIXELREAD pose=%s alvo=%s tex=%u mode=%s lum[min=%.3f max=%.3f mean=%.3f] nearblack=%.1f%% rgb[min=%.3f/%.3f/%.3f max=%.3f/%.3f/%.3f] readerr=0x0",
+            pose, alvo, tex, mode, lmin, lmax, lsum / static_cast<float>(total),
+            100.0f * static_cast<float>(near) / static_cast<float>(total),
+            rmin, gmin, bmin, rmax, gmax, bmax);
+
+        char path[256];
+        std::snprintf(path, sizeof(path), "/storage/emulated/0/XRay/pr_%s_%s.ppm", pose, alvo);
+        FILE* o = std::fopen(path, "wb");
+        if (o) {
+            std::fprintf(o, "P6\n%d %d\n255\n", rw, rh);
+            for (int i = 0; i < total; ++i) {
+                std::fputc(rgba[i * 4 + 0], o);
+                std::fputc(rgba[i * 4 + 1], o);
+                std::fputc(rgba[i * 4 + 2], o);
+            }
+            std::fclose(o);
+        }
+    }
 
     static void pr_ensure() {
         if (!g_pr_checked) {
             g_pr_checked = true;
-            FILE* f = fopen("/storage/emulated/0/XRay/enable_pixelread.txt", "rb");
+            FILE* f = std::fopen("/storage/emulated/0/XRay/enable_pixelread.txt", "rb");
             g_pr_on = (f != nullptr);
-            if (f) fclose(f);
+            if (f) std::fclose(f);
         }
     }
+
     static const char* pr_pose() {
         static char tag[8] = "none";
-        FILE* f = fopen("/storage/emulated/0/XRay/pixelread_tag.txt", "rb");
-        if (f) { if (fscanf(f, "%7s", tag) != 1) std::strcpy(tag, "none"); fclose(f); }
+        FILE* f = std::fopen("/storage/emulated/0/XRay/pixelread_tag.txt", "rb");
+        if (f) {
+            if (std::fscanf(f, "%7s", tag) != 1) std::strcpy(tag, "none");
+            std::fclose(f);
+        }
         return tag;
     }
+
     static unsigned int pr_find(const char* n) {
-        for (auto& s : g_pr_slots) if (s.name && std::strcmp(s.name, n) == 0) return s.tex;
+        for (auto& s : g_pr_slots) {
+            if (s.name && std::strcmp(s.name, n) == 0) return s.tex;
+        }
         return 0u;
     }
+
     static void pr_read(const char* pose, const char* alvo, unsigned int tex, int w, int h, bool screen) {
         int cx = (w > 96 ? w / 2 - 48 : 0);
         int cy = (h > 96 ? h / 2 - 48 : 0);
-        int rw = (w > 96 ? 96 : w), rh = (h > 96 ? 96 : h);
+        int rw = (w > 96 ? 96 : w);
+        int rh = (h > 96 ? 96 : h);
         if (rw <= 0 || rh <= 0) return;
 
-        bool ok = false;
-        GLuint prev_draw = 0, prev_read = 0, prev_tex = 0, fbo = 0;
+        GLuint prev_draw = 0, prev_read = 0, prev_tex = 0;
         GLint prev_active = 0;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, reinterpret_cast<GLint*>(&prev_draw));
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,  reinterpret_cast<GLint*>(&prev_read));
         glGetIntegerv(GL_TEXTURE_BINDING_2D,        reinterpret_cast<GLint*>(&prev_tex));
         glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
 
+        GLuint srcFbo = 0;
+        GLuint tmpTex = 0;
+        GLuint tmpFbo = 0;
+        bool done = false;
+        GLenum last_err = 0;
+
         do {
             if (screen) {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-            } else {
-                if (tex == 0u) { Msg("PIXELREAD pose=%s alvo=%s MISSING_TEX", pose, alvo); break; }
-                glGenFramebuffers(1, &fbo);
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
-                glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+                pr_clear_errors();
+                glReadPixels(cx, cy, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, g_pr_bbuf);
+                last_err = glGetError();
+                if (last_err == 0) {
+                    pr_emit_rgba_byte(pose, alvo, 0u, "direct_byte_screen", rw, rh, g_pr_bbuf);
+                    done = true;
+                }
+                break;
             }
-            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-                glReadPixels(cx, cy, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, g_pr_buf);
-                ok = true;
-            } else {
+
+            if (tex == 0u) {
+                Msg("PIXELREAD pose=%s alvo=%s NOT_REGISTERED", pose, alvo);
+                done = true;
+                break;
+            }
+
+            glGenFramebuffers(1, &srcFbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+
+            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
                 Msg("PIXELREAD pose=%s alvo=%s tex=%u FBOSTATUS_FAIL", pose, alvo, tex);
+                done = true;
+                break;
             }
+
+            // 1) direct float
+            pr_clear_errors();
+            glReadPixels(cx, cy, rw, rh, GL_RGBA, GL_FLOAT, g_pr_fbuf);
+            last_err = glGetError();
+            if (last_err == 0) {
+                pr_emit_rgba_float(pose, alvo, tex, "direct_float", rw, rh, g_pr_fbuf);
+                done = true;
+                break;
+            }
+
+            // 2) direct half float
+            pr_clear_errors();
+            glReadPixels(cx, cy, rw, rh, GL_RGBA, GL_HALF_FLOAT, g_pr_hbuf);
+            last_err = glGetError();
+            if (last_err == 0) {
+                pr_emit_rgba_half(pose, alvo, tex, "direct_half", rw, rh, g_pr_hbuf);
+                done = true;
+                break;
+            }
+
+            // 3) direct byte (valid for RGBA8 RTs)
+            pr_clear_errors();
+            glReadPixels(cx, cy, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, g_pr_bbuf);
+            last_err = glGetError();
+            if (last_err == 0) {
+                pr_emit_rgba_byte(pose, alvo, tex, "direct_byte", rw, rh, g_pr_bbuf);
+                done = true;
+                break;
+            }
+
+            // 4) fallback: copy region to temporary RGBA8 texture, then read bytes.
+            glGenTextures(1, &tmpTex);
+            glBindTexture(GL_TEXTURE_2D, tmpTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rw, rh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glBindTexture(GL_TEXTURE_2D, 0);
+
+            glGenFramebuffers(1, &tmpFbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, tmpFbo);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tmpTex, 0);
+
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
+            glBindTexture(GL_TEXTURE_2D, tmpTex);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cx, cy, rw, rh);
+            last_err = glGetError();
+
+            if (last_err == 0) {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, tmpFbo);
+                pr_clear_errors();
+                glReadPixels(0, 0, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, g_pr_bbuf);
+                last_err = glGetError();
+                if (last_err == 0) {
+                    pr_emit_rgba_byte(pose, alvo, tex, "copy_rgba8", rw, rh, g_pr_bbuf);
+                    done = true;
+                }
+            }
+
+            glBindTexture(GL_TEXTURE_2D, 0);
         } while (0);
 
-        if (ok) {
-            float lmin = 1e9f, lmax = -1e9f, lsum = 0.f; int near = 0;
-            const int total = rw * rh;
-            for (int i = 0; i < total; ++i) {
-                float r = g_pr_buf[i*4+0], g = g_pr_buf[i*4+1], b = g_pr_buf[i*4+2];
-                float lum = (0.299f*r + 0.587f*g + 0.114f*b) / 255.f;
-                if (lum < lmin) lmin = lum;
-                if (lum > lmax) lmax = lum;
-                lsum += lum;
-                if (lum < 0.02f) ++near;
-            }
-            Msg("PIXELREAD pose=%s alvo=%s tex=%u lum[min=%.3f max=%.3f mean=%.3f] nearblack=%.1f%%",
-                pose, alvo, tex, lmin, lmax, lsum/total, 100.f*near/total);
-            char path[256];
-            std::snprintf(path, sizeof(path), "/storage/emulated/0/XRay/pr_%s_%s.ppm", pose, alvo);
-            FILE* o = fopen(path, "wb");
-            if (o) {
-                std::fprintf(o, "P6\n%d %d\n255\n", rw, rh);
-                for (int i = 0; i < total; ++i) {
-                    fputc(g_pr_buf[i*4+0], o); fputc(g_pr_buf[i*4+1], o); fputc(g_pr_buf[i*4+2], o);
-                }
-                fclose(o);
-            }
+        if (!done) {
+            Msg("PIXELREAD pose=%s alvo=%s tex=%u mode=failed readerr=0x%x",
+                pose, alvo, tex, static_cast<unsigned int>(last_err));
         }
+
+        if (srcFbo) glDeleteFramebuffers(1, &srcFbo);
+        if (tmpFbo) glDeleteFramebuffers(1, &tmpFbo);
+        if (tmpTex) glDeleteTextures(1, &tmpTex);
 
         glBindFramebuffer(GL_READ_FRAMEBUFFER, prev_read);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev_draw);
         glBindTexture(GL_TEXTURE_2D, prev_tex);
         glActiveTexture(static_cast<GLenum>(prev_active));
-        if (fbo) glDeleteFramebuffers(1, &fbo);
     }
 } // namespace
 
 void pixelread_register(const char* name, unsigned int tex) {
     if (!name) return;
-    for (auto& s : g_pr_slots) if (s.name && std::strcmp(s.name, name) == 0) { s.tex = tex; return; }
+    for (auto& s : g_pr_slots) {
+        if (s.name && std::strcmp(s.name, name) == 0) {
+            s.tex = tex;
+            return;
+        }
+    }
 }
+
 void pixelread_dump_precombine(unsigned int base_rt, int w, int h) {
     pr_ensure();
     if (!g_pr_on) { g_pr_do = false; return; }
     if (++g_pr_frame % 30 != 0) { g_pr_do = false; return; }
     g_pr_do = true;
+
     const char* pose = pr_pose();
     pr_read(pose, "accum",    pr_find("$user$accum"),    w, h, false);
     pr_read(pose, "pos",      pr_find("$user$position"), w, h, false);
     pr_read(pose, "norm",     pr_find("$user$normal"),   w, h, false);
     pr_read(pose, "base_pre", base_rt,                  w, h, false);
 }
+
 void pixelread_dump_postcombine(unsigned int base_rt, int w, int h) {
     pr_ensure();
     if (!g_pr_on || !g_pr_do) return;
     g_pr_do = false;
+
     const char* pose = pr_pose();
     pr_read(pose, "base_post", base_rt, w, h, false);
     pr_read(pose, "screen",    0u,      w, h, true);
 }
 #endif // XRAY_PIXELREAD_DEBUG
-// ===== END PIXELREAD HARNESS =====
+// ===== END PIXELREAD HARNESS ===== =====
