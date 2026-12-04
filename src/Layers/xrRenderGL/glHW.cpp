@@ -1324,8 +1324,8 @@ void CHW::Present()
         GLint prog=0; glGetIntegerv(GL_CURRENT_PROGRAM,&prog);
         GLint blendOn=0; glGetIntegerv(GL_BLEND,&blendOn);
         GLint srcRGB=0,dstRGB=0,srcA=0,dstA=0,eqRGB=0,eqA=0;
-        glGetIntegerv(GL_BLEND_SRC_RGB,&srcRGB); glGetIntegerv(GL_BLEND_DEST_RGB,&dstRGB);
-        glGetIntegerv(GL_BLEND_SRC_ALPHA,&srcA); glGetIntegerv(GL_BLEND_DEST_ALPHA,&dstA);
+        glGetIntegerv(GL_BLEND_SRC_RGB,&srcRGB); glGetIntegerv(GL_BLEND_DST_RGB,&dstRGB);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA,&srcA); glGetIntegerv(GL_BLEND_DST_ALPHA,&dstA);
         glGetIntegerv(GL_BLEND_EQUATION_RGB,&eqRGB); glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&eqA);
         GLboolean cmask[4]={0,0,0,0}; glGetBooleanv(GL_COLOR_WRITEMASK,cmask);
         GLboolean dmask=0; glGetBooleanv(GL_DEPTH_WRITEMASK,&dmask);
