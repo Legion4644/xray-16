@@ -129,6 +129,11 @@ bool CTheoraSurface::Load(const char* fname)
         }
 #endif
         //. VERIFY3 (btwIsPow2(m_rgb->t_info.frame_width)&&btwIsPow2(m_rgb->t_info.frame_height),"Invalid size.",fname);
+        Msg("[VIDEODIAG] LOAD name=%s frame=%dx%d offset=(%d,%d) alpha=%d",
+            fname,
+            m_rgb->t_info.frame_width, m_rgb->t_info.frame_height,
+            m_rgb->t_info.offset_x, m_rgb->t_info.offset_y,
+            m_alpha ? 1 : 0);
         tm_total = m_rgb->tm_total;
         VERIFY(0 != tm_total);
         // reset playback
