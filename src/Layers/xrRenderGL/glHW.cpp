@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../../xrEngine/xrMenuDebug.h"
 #pragma hdrstop
 
 #include "glHW.h"
@@ -1316,6 +1317,52 @@ void CHW::Present()
     const GLboolean oldScissor = glIsEnabled(GL_SCISSOR_TEST);
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, pFB);
+    // DBG-P6: estado GL + readback output final nos rects do video. Gated OFF.
+    static int s_p6=0;
+    if (MenuDebug::enabled() && s_p6<3) {
+        s_p6++;
+        GLint prog=0; glGetIntegerv(GL_CURRENT_PROGRAM,&prog);
+        GLint blendOn=0; glGetIntegerv(GL_BLEND,&blendOn);
+        GLint srcRGB=0,dstRGB=0,srcA=0,dstA=0,eqRGB=0,eqA=0;
+        glGetIntegerv(GL_BLEND_SRC_RGB,&srcRGB); glGetIntegerv(GL_BLEND_DEST_RGB,&dstRGB);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA,&srcA); glGetIntegerv(GL_BLEND_DEST_ALPHA,&dstA);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB,&eqRGB); glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&eqA);
+        GLboolean cmask[4]={0,0,0,0}; glGetBooleanv(GL_COLOR_WRITEMASK,cmask);
+        GLboolean dmask=0; glGetBooleanv(GL_DEPTH_WRITEMASK,&dmask);
+        GLint vp[4]={0,0,0,0}; glGetIntegerv(GL_VIEWPORT,vp);
+        GLenum fbs=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER);
+        Msg("[DBG-P6] readFB=pFB fb=0x%x(complete=0x8CD5) prog=%d blend=%d srcRGB=%d dstRGB=%d srcA=%d dstA=%d eqRGB=%d eqA=%d cmask=(%d,%d,%d,%d) dmask=%d vp=(%d,%d,%d,%d)",
+            (unsigned)fbs,prog,blendOn,srcRGB,dstRGB,srcA,dstA,eqRGB,eqA,(int)cmask[0],(int)cmask[1],(int)cmask[2],(int)cmask[3],(int)dmask,vp[0],vp[1],vp[2],vp[3]);
+        if (fbs==GL_FRAMEBUFFER_COMPLETE) {
+            int DW=(int)Device.dwWidth;
+            int DH=(int)Device.dwHeight;
+            const int rects[2][4]={{500,130,432,160},{413,352,576,416}};
+            const char* nm[2]={"voroni","water"};
+            for (int r=0;r<2;r++) {
+                int rx=rects[r][0], ry=rects[r][1], rw=rects[r][2], rh=rects[r][3];
+                int pts[5][2];
+                pts[0][0]=rx+rw/2; pts[0][1]=DH-(ry+rh/2);
+                pts[1][0]=rx;      pts[1][1]=DH-ry;
+                pts[2][0]=rx+rw-1; pts[2][1]=DH-ry;
+                pts[3][0]=rx;      pts[3][1]=DH-(ry+rh-1);
+                pts[4][0]=rx+rw-1; pts[4][1]=DH-(ry+rh-1);
+                for (int k=0;k<5;k++) {
+                    int gx=pts[k][0]; if (gx<0) gx=0; if (gx>=DW) gx=DW-1;
+                    int gy=pts[k][1]; if (gy<0) gy=0; if (gy>=DH) gy=DH-1;
+                    u8 px[4]={0,0,0,0};
+                    glReadPixels(gx,gy,1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);
+                    Msg("[DBG-P6] %s pt=%d gl=(%d,%d) RGBA=(%d,%d,%d,%d)", nm[r], k, gx, gy, px[0],px[1],px[2],px[3]);
+                }
+            }
+            int scx=DW/2, scy=DH/2;
+            if (scx<0) scx=0; if (scx>=DW) scx=DW-1;
+            if (scy<0) scy=0; if (scy>=DH) scy=DH-1;
+            u8 sp[4]={0,0,0,0};
+            glReadPixels(scx,scy,1,1,GL_RGBA,GL_UNSIGNED_BYTE,sp);
+            Msg("[DBG-P6] screen gl=(%d,%d) RGBA=(%d,%d,%d,%d)", scx, scy, sp[0],sp[1],sp[2],sp[3]);
+        }
+    }
+
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 
     glViewport(0, 0, static_cast<GLsizei>(drawableW), static_cast<GLsizei>(drawableH));

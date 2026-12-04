@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrEngine/xrMenuDebug.h"
 #pragma hdrstop
 
 #include "../xrRender/ResourceManager.h"
@@ -194,7 +195,27 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
             u8 readback[4] = {0};
             if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
             {
-                glReadPixels(w / 2, h / 2, 1, 1, format, GL_UNSIGNED_BYTE, readback);
+                // DBG-P2: 5 pontos textura GPU vs CPU + swizzle/min/mag/formato. Gated OFF.
+                static int s_p2=0;
+                if (MenuDebug::enabled() && s_p2<3) {
+                    s_p2++;
+                    GLint swz[4]={0,0,0,0}; GLint mnf=0, mgf=0;
+                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swz);
+                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &mnf);
+                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mgf);
+                    Msg("[DBG-P2] up=%d swizzle=(%d,%d,%d,%d) min=%d mag=%d fmt=%d",
+                        s_p2, swz[0],swz[1],swz[2],swz[3], mnf, mgf, (GLint)format);
+                    const GLsizei pts[5][2]={{0,0},{(GLsizei)w-1,0},{0,(GLsizei)h-1},{(GLsizei)w-1,(GLsizei)h-1},{(GLsizei)(w/2),(GLsizei)(h/2)}};
+                    for (int k=0;k<5;k++){
+                        u8 rb[4]={0,0,0,0};
+                        glReadPixels(pts[k][0],pts[k][1],1,1,format,GL_UNSIGNED_BYTE,rb);
+                        u32 cp=frame[pts[k][1]*w+pts[k][0]];
+                        Msg("[DBG-P2] pt=(%d,%d) GPU=(%d,%d,%d,%d) CPU=(%d,%d,%d,%d)",
+                            pts[k][0],pts[k][1], rb[0],rb[1],rb[2],rb[3],
+                            cp&0xff,(cp>>8)&0xff,(cp>>16)&0xff,(cp>>24)&0xff);
+                    }
+                }
+
             }
 
             glBindFramebuffer(GL_READ_FRAMEBUFFER, prev_read_fbo);

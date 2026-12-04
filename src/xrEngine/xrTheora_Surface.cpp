@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "xrMenuDebug.h"
 #include "xrTheora_Surface.h"
 #include "xrTheora_Stream.h"
 
@@ -220,7 +221,7 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
 
 #if defined(__ANDROID__)
     // GLES UI shader does NOT convert YUV->RGB, so we must always take the CPU path.
-    const bool kGlesForceCpuYuv2Rgb = true;
+    const bool kGlesForceCpuYuv2Rgb = false; // DBG-CURE-A: yuv2rgb.ps CONVERTE; nao forcemos CPU RGB (dupla conversao).
 #else
     const bool kGlesForceCpuYuv2Rgb = false;
 #endif
@@ -329,6 +330,22 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
     }
 
     // alpha
+    // DBG-P1: 8 amostras da matriz CPU (bits manuais). Gated OFF.
+    static int s_p1=0;
+    if (MenuDebug::enabled() && s_p1<3) {
+        s_p1++;
+        u32 n = width * height;
+        if (n > 0) {
+            u32 half = n / 2;
+            u32 ix[8] = {
+                0, (n>1?1:0), (n>2?2:0), (n>3?3:0),
+                (half>0?half-1:0), half, (half+1<n?half+1:n-1), n-1
+            };
+            for (int k=0;k<8;k++) { u32 px=data[ix[k]];
+                Msg("[DBG-P1] f=%d i=%u RGBA=(%d,%d,%d,%d)", s_p1, ix[k],
+                    (px>>16)&0xff,(px>>8)&0xff,px&0xff,(px>>24)&0xff); }
+        }
+    }
     if (yuv_alpha)
     {
         yuv_buffer& yuv = *yuv_alpha;
