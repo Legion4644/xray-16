@@ -251,12 +251,24 @@ static GLuint RGL_TextureLoadCompressedDirectAndroid(
 
     glBindTexture(GL_TEXTURE_2D, tex);
 
-    const GLenum min_filter = (out_levels > 1)
-        ? GL_LINEAR_MIPMAP_LINEAR
-        : GL_LINEAR;
-
+    // B2c: flag-file pra teste sintetico de eliminacao (diagnostico, nao cura final)
+    static int s_force_nearest_cached = -1;
+    if (s_force_nearest_cached == -1)
+    {
+        FILE* ff = fopen("/sdcard/XRay/tests/force_nearest.flag", "rb");
+        s_force_nearest_cached = ff ? 1 : 0;
+        if (ff) fclose(ff);
+    }
+    const bool force_nearest = (s_force_nearest_cached == 1);
+    const GLenum min_filter = force_nearest
+        ? GL_NEAREST
+        : ((out_levels > 1) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    const GLenum mag_filter = force_nearest ? GL_NEAREST : GL_LINEAR;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter);
+    Msg("* TEXTURE-COMPRESSED-DIRECT FILTER name=%s mode=%s out_levels=%u",
+        fn, force_nearest ? "NEAREST(flag)" : "LINEAR(default)",
+        static_cast<unsigned int>(out_levels));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
