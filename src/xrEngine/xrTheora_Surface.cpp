@@ -337,10 +337,15 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
         u32 n = width * height;
         if (n > 0) {
             u32 half = n / 2;
-            u32 ix[8] = {
-                0, (n>1?1:0), (n>2?2:0), (n>3?3:0),
-                (half>0?half-1:0), half, (half+1<n?half+1:n-1), n-1
-            };
+            u32 ix[8];
+            ix[0] = 0u;
+            ix[1] = (n > 1u) ? 1u : 0u;
+            ix[2] = (n > 2u) ? 2u : 0u;
+            ix[3] = (n > 3u) ? 3u : 0u;
+            ix[4] = (half > 0u) ? (half - 1u) : 0u;
+            ix[5] = half;
+            ix[6] = (half + 1u < n) ? (half + 1u) : (n - 1u);
+            ix[7] = n - 1u;
             for (int k=0;k<8;k++) { u32 px=data[ix[k]];
                 Msg("[DBG-P1] f=%d i=%u RGBA=(%d,%d,%d,%d)", s_p1, ix[k],
                     (px>>16)&0xff,(px>>8)&0xff,px&0xff,(px>>24)&0xff); }
