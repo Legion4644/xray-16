@@ -391,6 +391,7 @@ static void AndroidRunCompressedFileCanaryOnce()
         int etc2_srgb_dds = -1;
         int astc4_srgb_dds = -1;
         int astc8_dds = -1;
+        int astc_alpha_grad_ktx = -1;   // B2a: detector per-device de alpha ASTC (gradiente real)
     } results;
 
     const struct TestFile
@@ -398,14 +399,17 @@ static void AndroidRunCompressedFileCanaryOnce()
         const char* path;
         const char* name;
         int CanaryResult::* result_field;
+        const char* expected_path;   // nullptr = canario RGB; set = caminho B2a
     } test_files[] = {
-        { "/sdcard/XRay/tests/kueken7_rgb_etc2_unorm.ktx", "kueken7_rgb_etc2_unorm.ktx", &CanaryResult::etc2_rgb_ktx },
-        { "/sdcard/XRay/tests/kueken7_rgb_etc2_srgb.ktx", "kueken7_rgb_etc2_srgb.ktx", &CanaryResult::etc2_srgb_ktx },
-        { "/sdcard/XRay/tests/kueken7_rgba_astc4x4_srgb.ktx", "kueken7_rgba_astc4x4_srgb.ktx", &CanaryResult::astc4_srgb_ktx },
-        { "/sdcard/XRay/tests/kueken7_rgb_etc2_unorm.dds", "kueken7_rgb_etc2_unorm.dds", &CanaryResult::etc2_rgb_dds },
-        { "/sdcard/XRay/tests/kueken7_rgb_etc2_srgb.dds", "kueken7_rgb_etc2_srgb.dds", &CanaryResult::etc2_srgb_dds },
-        { "/sdcard/XRay/tests/kueken7_rgba_astc4x4_srgb.dds", "kueken7_rgba_astc4x4_srgb.dds", &CanaryResult::astc4_srgb_dds },
-        { "/sdcard/XRay/tests/kueken7_rgba_astc8x8_unorm.dds", "kueken7_rgba_astc8x8_unorm.dds", &CanaryResult::astc8_dds },
+        { "/sdcard/XRay/tests/kueken7_rgb_etc2_unorm.ktx", "kueken7_rgb_etc2_unorm.ktx", &CanaryResult::etc2_rgb_ktx, nullptr },
+        { "/sdcard/XRay/tests/kueken7_rgb_etc2_srgb.ktx", "kueken7_rgb_etc2_srgb.ktx", &CanaryResult::etc2_srgb_ktx, nullptr },
+        { "/sdcard/XRay/tests/kueken7_rgba_astc4x4_srgb.ktx", "kueken7_rgba_astc4x4_srgb.ktx", &CanaryResult::astc4_srgb_ktx, nullptr },
+        { "/sdcard/XRay/tests/kueken7_rgb_etc2_unorm.dds", "kueken7_rgb_etc2_unorm.dds", &CanaryResult::etc2_rgb_dds, nullptr },
+        { "/sdcard/XRay/tests/kueken7_rgb_etc2_srgb.dds", "kueken7_rgb_etc2_srgb.dds", &CanaryResult::etc2_srgb_dds, nullptr },
+        { "/sdcard/XRay/tests/kueken7_rgba_astc4x4_srgb.dds", "kueken7_rgba_astc4x4_srgb.dds", &CanaryResult::astc4_srgb_dds, nullptr },
+        { "/sdcard/XRay/tests/kueken7_rgba_astc8x8_unorm.dds", "kueken7_rgba_astc8x8_unorm.dds", &CanaryResult::astc8_dds, nullptr },
+        { "/sdcard/XRay/tests/astc_alpha_grad.ktx", "astc_alpha_grad.ktx", &CanaryResult::astc_alpha_grad_ktx,
+          "/sdcard/XRay/tests/astc_alpha_grad.expected" },
     };
 
     for (const auto& tf : test_files)
@@ -571,6 +575,207 @@ static void AndroidRunCompressedFileCanaryOnce()
                     tf.name, size0);
             continue;
         }
+
+        // ===== B2a: detector per-device de alpha ASTC (caminho NOVO; RGB intactos) =====
+        // Extrai extent/size/data do tex (locais proprios; nao depende de scope externo).
+        // Compara read-back GPU vs decode CPU (.expected) pixel a pixel em RGB; alpha ignorado.
+        if (tf.expected_path)
+        {
+            const auto aext = tex.extent(0);
+            const size_t asize0 = tex.size(0);
+            const void* adata0 = tex.data(0, 0, 0);
+            if (!adata0 || asize0 == 0 || aext.x == 0 || aext.y == 0)
+            {
+                Msg("! CANARY_ALPHA name=%s status=BAD_DATA", tf.name);
+                results.*tf.result_field = -1;
+                continue;
+            }
+            const int aw = static_cast<int>(aext.x);
+            const int ah = static_cast<int>(aext.y);
+            const size_t npix = (size_t)aw * (size_t)ah;
+            const size_t nbytes = npix * 4;
+
+            gli::gl AG(gli::gl::PROFILE_ES30);
+            const auto afmt = AG.translate(tex.format(), tex.swizzles());
+            if (afmt.Internal == 0)
+            {
+                Msg("! CANARY_ALPHA name=%s status=INVALID_INTERNAL format=%d", tf.name, static_cast<int>(tex.format()));
+                results.*tf.result_field = -1;
+                continue;
+            }
+
+            GLuint atex = 0;
+            glGenTextures(1, &atex);
+            if (!atex)
+            {
+                Msg("! CANARY_ALPHA name=%s status=GEN_FAIL", tf.name);
+                results.*tf.result_field = -1;
+                continue;
+            }
+            glBindTexture(GL_TEXTURE_2D, atex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            DrGLErrorLocal();
+            glCompressedTexImage2D(GL_TEXTURE_2D, 0, afmt.Internal,
+                static_cast<GLsizei>(aw), static_cast<GLsizei>(ah), 0,
+                static_cast<GLsizei>(asize0), adata0);
+            if (glGetError() != GL_NO_ERROR)
+            {
+                Msg("! CANARY_ALPHA name=%s status=UPLOAD_FAIL internal=0x%X", tf.name, static_cast<unsigned int>(afmt.Internal));
+                glDeleteTextures(1, &atex); glBindTexture(GL_TEXTURE_2D, 0);
+                results.*tf.result_field = 0;
+                continue;
+            }
+
+            static const char* avs_src =
+                "#version 300 es\n"
+                "layout(location = 0) in vec2 aPos;\n"
+                "layout(location = 1) in vec2 aUV;\n"
+                "out vec2 vUV;\n"
+                "void main(){ gl_Position = vec4(aPos,0.0,1.0); vUV = aUV; }\n";
+            static const char* afs_src =
+                "#version 300 es\n"
+                "precision mediump float;\n"
+                "in vec2 vUV;\n"
+                "uniform sampler2D u_tex;\n"
+                "out vec4 fragColor;\n"
+                "void main(){ fragColor = texture(u_tex, vUV); }\n";
+            GLuint avs = CompileShaderLocal(GL_VERTEX_SHADER, avs_src);
+            GLuint afs = CompileShaderLocal(GL_FRAGMENT_SHADER, afs_src);
+            GLuint aprog = LinkProgramLocal(avs, afs);
+            if (avs) glDeleteShader(avs);
+            if (afs) glDeleteShader(afs);
+            if (!aprog)
+            {
+                Msg("! CANARY_ALPHA name=%s status=SHADER_FAIL", tf.name);
+                glDeleteTextures(1, &atex); glBindTexture(GL_TEXTURE_2D, 0);
+                results.*tf.result_field = 0;
+                continue;
+            }
+
+            GLuint afbo = 0, acolor = 0;
+            glGenFramebuffers(1, &afbo); glBindFramebuffer(GL_FRAMEBUFFER, afbo);
+            glGenTextures(1, &acolor); glBindTexture(GL_TEXTURE_2D, acolor);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, aw, ah, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, acolor, 0);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            {
+                Msg("! CANARY_ALPHA name=%s status=FBO_FAIL", tf.name);
+                glDeleteFramebuffers(1, &afbo); glDeleteTextures(1, &acolor);
+                glDeleteProgram(aprog); glDeleteTextures(1, &atex);
+                glBindTexture(GL_TEXTURE_2D, 0); glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                results.*tf.result_field = 0;
+                continue;
+            }
+
+            glViewport(0, 0, aw, ah);
+            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glUseProgram(aprog);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, atex);
+            GLint auloc = glGetUniformLocation(aprog, "u_tex");
+            if (auloc >= 0) glUniform1i(auloc, 0);
+            static const GLfloat aquad[] = {
+                -1.0f,-1.0f,0.0f,0.0f,  1.0f,-1.0f,1.0f,0.0f,
+                -1.0f, 1.0f,0.0f,1.0f,  1.0f, 1.0f,1.0f,1.0f };
+            GLuint avao = 0, avbo = 0;
+            glGenVertexArrays(1, &avao); glBindVertexArray(avao);
+            glGenBuffers(1, &avbo); glBindBuffer(GL_ARRAY_BUFFER, avbo);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(aquad), aquad, GL_STATIC_DRAW);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), reinterpret_cast<const void*>(0));
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), reinterpret_cast<const void*>(2 * sizeof(GLfloat)));
+            DrGLErrorLocal();
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            if (glGetError() != GL_NO_ERROR)
+            {
+                Msg("! CANARY_ALPHA name=%s status=DRAW_FAIL", tf.name);
+                glDeleteBuffers(1, &avbo); glDeleteVertexArrays(1, &avao);
+                glDeleteFramebuffers(1, &afbo); glDeleteTextures(1, &acolor);
+                glDeleteProgram(aprog); glDeleteTextures(1, &atex);
+                glBindTexture(GL_TEXTURE_2D, 0); glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                results.*tf.result_field = 0;
+                continue;
+            }
+
+            unsigned char* gpu = new unsigned char[nbytes];
+            unsigned char* exp = new unsigned char[nbytes];
+            glReadPixels(0, 0, aw, ah, GL_RGBA, GL_UNSIGNED_BYTE, gpu);
+            const GLenum rerr = glGetError();
+
+            FILE* ef = fopen(tf.expected_path, "rb");
+            const bool exp_open = (ef != nullptr);
+            size_t exp_read = 0;
+            if (ef) { exp_read = fread(exp, 1, nbytes, ef); fclose(ef); }
+
+            int astc_alpha_ok = -1;
+            if (rerr != GL_NO_ERROR)
+            {
+                Msg("! CANARY_ALPHA name=%s status=READ_FAIL err=0x%X", tf.name, static_cast<unsigned int>(rerr));
+                astc_alpha_ok = 0;
+            }
+            else if (!exp_open || exp_read != nbytes)
+            {
+                Msg("! CANARY_ALPHA name=%s status=EXPECTED_MISSING_OR_SHORT path=%s read=%zu expect=%zu",
+                    tf.name, tf.expected_path, exp_read, nbytes);
+                astc_alpha_ok = -1;
+            }
+            else
+            {
+                size_t diverg = 0; unsigned long divsum = 0; int shown = 0;
+                for (int ey = 0; ey < ah; ++ey)
+                {
+                    const int gy = ey;   // SEM flip: readpixels bottom-up == texture row0 == PIL row0 (exemplo 2x2)
+                    for (int ex = 0; ex < aw; ++ex)
+                    {
+                        const unsigned char* g = gpu + ((size_t)gy * aw + ex) * 4;
+                        const unsigned char* e = exp + ((size_t)ey * aw + ex) * 4;
+                        const int dr = g[0] > e[0] ? g[0] - e[0] : e[0] - g[0];
+                        const int dg = g[1] > e[1] ? g[1] - e[1] : e[1] - g[1];
+                        const int db = g[2] > e[2] ? g[2] - e[2] : e[2] - g[2];
+                        const int ds = dr + dg + db;
+                        if (ds > 16)
+                        {
+                            ++diverg; divsum += (unsigned long)ds;
+                            if (shown < 5)
+                            {
+                                Msg("* CANARY_ALPHA name=%s diverge px=(%d,%d) gpu=rgba(%d,%d,%d,%d) exp=rgba(%d,%d,%d,%d) delta=%d",
+                                    tf.name, ex, ey, g[0], g[1], g[2], g[3], e[0], e[1], e[2], e[3], ds);
+                                ++shown;
+                            }
+                        }
+                    }
+                }
+                const double pct = 100.0 * (double)diverg / (double)npix;
+                const double mean = diverg ? (double)divsum / (double)diverg : 0.0;
+                const bool alpha_bad = (diverg > (npix / 100)) && (mean > 100.0);
+                astc_alpha_ok = alpha_bad ? 0 : 1;
+                Msg("* CANARY_ALPHA name=%s internal=0x%X %dx%d diverg=%zu (%.2f%%) meanDelta=%.1f ASTC_alpha_ok=%d",
+                    tf.name, static_cast<unsigned int>(afmt.Internal), aw, ah, diverg, pct, mean, astc_alpha_ok);
+                if (file_ok)
+                    fprintf(f, "CANARY_ALPHA name=%s internal=0x%X %dx%d diverg=%zu pct=%.2f mean=%.1f astc_alpha_ok=%d\n",
+                        tf.name, static_cast<unsigned int>(afmt.Internal), aw, ah, diverg, pct, mean, astc_alpha_ok);
+            }
+
+            delete[] gpu;
+            delete[] exp;
+            results.*tf.result_field = astc_alpha_ok;
+            glDeleteBuffers(1, &avbo); glDeleteVertexArrays(1, &avao);
+            glDeleteFramebuffers(1, &afbo); glDeleteTextures(1, &acolor);
+            glDeleteProgram(aprog); glDeleteTextures(1, &atex);
+            glBindTexture(GL_TEXTURE_2D, 0); glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glUseProgram(0); glActiveTexture(GL_TEXTURE0);
+            continue;
+        }
+        // ===== fim B2a; abaixo segue o caminho RGB existente (intacto) =====
 
         gli::gl GL(gli::gl::PROFILE_ES30);
         gli::gl::format const fmt = GL.translate(tex.format(), tex.swizzles());
@@ -826,20 +1031,20 @@ static void AndroidRunCompressedFileCanaryOnce()
     }
 
     bool any_valid = (results.etc2_rgb_ktx != -1 || results.etc2_srgb_ktx != -1 || results.astc4_srgb_ktx != -1 ||
-                      results.etc2_rgb_dds != -1 || results.etc2_srgb_dds != -1 || results.astc4_srgb_dds != -1 || results.astc8_dds != -1);
+                      results.etc2_rgb_dds != -1 || results.etc2_srgb_dds != -1 || results.astc4_srgb_dds != -1 || results.astc8_dds != -1 || results.astc_alpha_grad_ktx != -1);
 
     if (file_ok)
     {
-        fprintf(f, "CANARY_SUMMARY: etc2_rgb_ktx=%d etc2_srgb_ktx=%d astc4_srgb_ktx=%d etc2_rgb_dds=%d etc2_srgb_dds=%d astc4_srgb_dds=%d astc8_dds=%d\n",
+        fprintf(f, "CANARY_SUMMARY: etc2_rgb_ktx=%d etc2_srgb_ktx=%d astc4_srgb_ktx=%d etc2_rgb_dds=%d etc2_srgb_dds=%d astc4_srgb_dds=%d astc8_dds=%d astc_alpha_grad_ktx=%d\n",
             results.etc2_rgb_ktx, results.etc2_srgb_ktx, results.astc4_srgb_ktx,
-            results.etc2_rgb_dds, results.etc2_srgb_dds, results.astc4_srgb_dds, results.astc8_dds);
+            results.etc2_rgb_dds, results.etc2_srgb_dds, results.astc4_srgb_dds, results.astc8_dds, results.astc_alpha_grad_ktx);
         fprintf(f, "GL-CANARY-COMPRESSED-FILE: done\n");
         fclose(f);
     }
 
-    Msg("* CANARY_SUMMARY: etc2_rgb_ktx=%d etc2_srgb_ktx=%d astc4_srgb_ktx=%d etc2_rgb_dds=%d etc2_srgb_dds=%d astc4_srgb_dds=%d astc8_dds=%d",
+    Msg("* CANARY_SUMMARY: etc2_rgb_ktx=%d etc2_srgb_ktx=%d astc4_srgb_ktx=%d etc2_rgb_dds=%d etc2_srgb_dds=%d astc4_srgb_dds=%d astc8_dds=%d astc_alpha_grad_ktx=%d",
         results.etc2_rgb_ktx, results.etc2_srgb_ktx, results.astc4_srgb_ktx,
-        results.etc2_rgb_dds, results.etc2_srgb_dds, results.astc4_srgb_dds, results.astc8_dds);
+        results.etc2_rgb_dds, results.etc2_srgb_dds, results.astc4_srgb_dds, results.astc8_dds, results.astc_alpha_grad_ktx);
     Msg("* GL-CANARY-COMPRESSED-FILE: done");
 
     if (!any_valid)
