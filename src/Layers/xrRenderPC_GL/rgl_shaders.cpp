@@ -577,11 +577,15 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
         {
             std::ifstream gate("/storage/emulated/0/XRay/render_diag.txt");
             if (gate.good())
-            {
-                const bool interesting =
+            {                const bool interesting =
                     strstr(name, "accum_omni_unshadowed") != nullptr ||
                     strstr(name, "deffer_base_bump") != nullptr ||
-                    strstr(name, "accum_volume") != nullptr;
+                    strstr(name, "accum_volume") != nullptr ||
+                    strstr(name, "yuv2rgb") != nullptr ||
+                    strstr(name, "hud_movie") != nullptr ||
+                    strstr(name, "hud_default") != nullptr ||
+                    strstr(name, "stub_default") != nullptr ||
+                    strstr(name, "stub_notransform_t") != nullptr; // DBG-VTX-BUILD
                 if (interesting)
                 {
                     std::string safetag(name);
@@ -600,6 +604,18 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
 
         pcstr esslSource = essl.c_str();
         program = create_shader(pTarget, &esslSource, 1, filename, result, nullptr);
+        static int s_vtx_shader_log = 0; // DBG-VTX-BUILD
+        const bool vtx_interesting =
+            name && (strstr(name, "yuv2rgb") || strstr(name, "hud_movie") || strstr(name, "hud_default") ||
+                     strstr(name, "stub_default") || strstr(name, "stub_notransform_t"));
+        if (s_vtx_shader_log < 40 && vtx_interesting)
+        {
+            ++s_vtx_shader_log;
+            if (program)
+                Msg("* SHADERCOMPILED name=%s target=%s program=%u", name, pTarget ? pTarget : "", (unsigned)program);
+            else
+                Msg("! SHADERCOMPILEFAIL name=%s target=%s program=0", name, pTarget ? pTarget : "");
+        }
 #else
         program = create_shader(pTarget, sources.get(), sources.length(), filename, result, nullptr);
 #endif

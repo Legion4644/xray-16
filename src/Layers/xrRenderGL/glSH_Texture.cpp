@@ -104,6 +104,22 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
     int pos = 0;
     pTheora->DecompressFrame(frame.data(), 0, pos);
 
+    static int s_vtx_upload = 0; // DBG-VTX-BUILD
+    const u32 vtx_n = (u32)frame.size();
+    const u32 vtx_top = (w > 16 && h > 8) ? (8 * w + w / 2) : 0;
+    const u32 vtx_center = (w && h) ? ((h / 2) * w + w / 2) : 0;
+    const u32 vtx_bottom = (w && h) ? ((h - 1) * w + w / 2) : 0;
+    const u32 vtx_px0 = vtx_n ? frame[0] : 0;
+    const u32 vtx_ptop = (vtx_n && vtx_top < vtx_n) ? frame[vtx_top] : 0;
+    const u32 vtx_pcenter = (vtx_n && vtx_center < vtx_n) ? frame[vtx_center] : 0;
+    const u32 vtx_pbottom = (vtx_n && vtx_bottom < vtx_n) ? frame[vtx_bottom] : 0;
+    if (s_vtx_upload < 5)
+    {
+        ++s_vtx_upload;
+        Msg("[DBG-VTX] apply_theora pre_upload w=%u h=%u n=%u px0=%08x top=%08x center=%08x bottom=%08x",
+            w, h, vtx_n, (unsigned)vtx_px0, (unsigned)vtx_ptop, (unsigned)vtx_pcenter, (unsigned)vtx_pbottom);
+    }
+
     const bool video_diag = strstr(Core.Params, "-video_diag") != nullptr;
 
 #if defined(__ANDROID__)

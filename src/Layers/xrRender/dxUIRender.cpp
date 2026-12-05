@@ -22,6 +22,13 @@ void dxUIRender::DestroyUIGeom()
 void dxUIRender::SetShader(IUIShader& shader)
 {
     dxUIShader* pShader = (dxUIShader*)&shader;
+    const bool vtx_inited = shader.inited();
+    static int s_vtx_set = 0; // DBG-VTX-BUILD
+    if (s_vtx_set < 30)
+    {
+        ++s_vtx_set;
+        Msg("[DBG-VTX] dxUIRender.SetShader inited=%d", vtx_inited ? 1 : 0);
+    }
     VERIFY(&pShader);
     VERIFY(pShader->hShader);
     RCache.set_Shader(pShader->hShader);
@@ -154,8 +161,18 @@ LPCSTR dxUIRender::UpdateShaderName(LPCSTR tex_name, LPCSTR sh_name)
     string_path buff;
     u32 v_dev = CAP_VERSION(HW.Caps.raster_major, HW.Caps.raster_minor);
     u32 v_need = CAP_VERSION(2, 0);
-    // strstr(Core.Params,"-ps_movie") &&
-    if ((v_dev >= v_need) && FS.exist(buff, "$game_textures$", tex_name, ".ogm"))
+    const bool ogm = FS.exist(buff, "$game_textures$", tex_name, ".ogm");
+    const bool use_movie = (v_dev >= v_need) && ogm;
+    static int s_vtx_usn = 0; // DBG-VTX-BUILD
+    if (s_vtx_usn < 20)
+    {
+        ++s_vtx_usn;
+        Msg("[DBG-VTX] UpdateShaderName tex=%s in=%s out=%s ogm=%d v_dev=%u v_need=%u",
+            tex_name ? tex_name : "", sh_name ? sh_name : "",
+            use_movie ? "hud/movie" : (sh_name ? sh_name : ""),
+            ogm ? 1 : 0, v_dev, v_need);
+    }
+    if (use_movie)
         return "hud" DELIMITER "movie";
     else
         return sh_name;

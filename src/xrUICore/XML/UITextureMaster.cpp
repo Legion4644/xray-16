@@ -137,6 +137,14 @@ bool CUITextureMaster::InitTexture(
 bool CUITextureMaster::InitTexture(const shared_str& texture_name, CUIStaticItem* tc, const shared_str& shader_name)
 {
     const auto it = m_textures.find(texture_name);
+    static int s_vtx_tm = 0; // DBG-VTX-BUILD
+    if (s_vtx_tm < 30 && texture_name.c_str() && strstr(texture_name.c_str(), "video"))
+    {
+        ++s_vtx_tm;
+        Msg("[DBG-VTX] UITextureMaster.InitTexture tex=%s shader=%s found=%d file=%s",
+            texture_name.c_str(), shader_name.c_str(), it != m_textures.end() ? 1 : 0,
+            it != m_textures.end() ? it->second.file.c_str() : "");
+    }
     if (it != m_textures.end())
     {
         sh_pair p = {it->second.file, shader_name};

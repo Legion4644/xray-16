@@ -4,7 +4,17 @@
 namespace xray::render::RENDER_NAMESPACE
 {
 void dxUIShader::Copy(IUIShader& _in) { *this = *((dxUIShader*)&_in); }
-void dxUIShader::create(LPCSTR sh, LPCSTR tex) { hShader.create(sh, tex); }
+void dxUIShader::create(LPCSTR sh, LPCSTR tex)
+{
+    hShader.create(sh, tex);
+    static int s_vtx_dxu = 0; // DBG-VTX-BUILD
+    if (s_vtx_dxu < 30 && sh && (strstr(sh, "movie") || strstr(sh, "default") || strstr(sh, "hud") || (tex && strstr(tex, "video"))))
+    {
+        ++s_vtx_dxu;
+        Msg("[DBG-VTX] dxUIShader.create sh=%s tex=%s inited=%d",
+            sh, tex ? tex : "", inited() ? 1 : 0);
+    }
+}
 void dxUIShader::destroy() { hShader.destroy(); }
 
 bool dxUIShader::operator==(const IUIShader& other) const
