@@ -329,6 +329,35 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
         _pos = pos;
     }
 
+    // DBG-MED-SCAN: varredura vertical plano->pack nos pixels verdes. NAO e cura.
+    {
+        static int s_medscan = 0;
+        if (MenuDebug::enabled() && s_medscan < 3 && yuv_rgb)
+        {
+            ++s_medscan;
+            const u32 mw = width, mh = height;
+            const int ys = (int)yuv_rgb->y_stride, uvs = (int)yuv_rgb->uv_stride;
+            Msg("[DBG-MED] scan start dims=%ux%u y_stride=%d uv_stride=%d",
+                mw, mh, ys, uvs);
+            const u32 xs[3] = { mw / 4u, mw / 2u, (mw * 3u) / 4u };
+            for (int ci = 0; ci < 3; ++ci)
+            {
+                const u32 x = xs[ci];
+                for (u32 y = 0; y < mh; y += 8u)
+                {
+                    const u32 yi = (u32)y * (u32)ys + x;
+                    const u32 ui = (u32)(y >> 1) * (u32)uvs + (x >> 1);
+                    const u8 Yr = yuv_rgb->y[yi];
+                    const u8 Ur = yuv_rgb->u[ui];
+                    const u8 Vr = yuv_rgb->v[ui];
+                    const u32 pk = data[(u32)y * mw + x];
+                    Msg("[DBG-MED] col=%d x=%u y=%u Yr=%u Ur=%u Vr=%u pack=%08x",
+                        ci, x, y, (u32)Yr, (u32)Ur, (u32)Vr, (u32)pk);
+                }
+            }
+            Msg("[DBG-MED] scan end");
+        }
+    }
     // alpha
     // DBG-P1: 8 amostras da matriz CPU (bits manuais). Gated OFF.
     static int s_p1=0;
