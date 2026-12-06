@@ -221,7 +221,7 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
 
 #if defined(__ANDROID__)
     // GLES UI shader does NOT convert YUV->RGB, so we must always take the CPU path.
-    const bool kGlesForceCpuYuv2Rgb = false; // DBG-CURE-A: yuv2rgb.ps CONVERTE; nao forcemos CPU RGB (dupla conversao).
+    const bool kGlesForceCpuYuv2Rgb = true; // DBG-CURE-B: CPU converte YUV->RGB; shader vira COPY (sem dupla conversao).
 #else
     const bool kGlesForceCpuYuv2Rgb = false;
 #endif
