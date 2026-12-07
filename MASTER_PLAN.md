@@ -1,0 +1,618 @@
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando)
+FOCO (1 problema): "em qual fronteira o pixel do video_window/fundo de menu fica VERDE?"
+
+REFUTADO (pela screenshot 09:09): hipótese "upload ausente / textura zero / alpha=0 => transparente".
+  Transparente daria PRETO/invisível. O print mostra VERDE sólido em blocos + manchas MAGENTA
+  => assinatura de ERRO DE COR (swizzle / YUV<->RGB / formato interno incompatível), NÃO falta de dado.
+  Upload ACONTECE (logs "Theora upload #810/#1440/..."). O frame sobe; chega com canal errado.
+
+NOVA HIPÓTESE (a testar): o frame Theora é interpretado com canal trocado em UMA das fronteiras
+  CPU -> GPU -> shader (dupla conversão YUV<->RGB, R<->B, ou textura criada com internalformat
+  incompatível com o upload GL_RGBA do apply_theora).
+
+DECISÕES:
+  - NÃO mexer no .ogm (íntegro: decoder entrega avgY~55, pixels válidos na CPU).
+  - NÃO "corrigir" cor às cegas (gambiarra). SÓ instrumentar (âncoras de leitura).
+  - Animações de fundo do menu = VÍDEO Theora (.ogm) desenhado como textura dinâmica (apply_theora).
+    Painéis cinzentos ("Novaya igra"...) = texturas ESTÁTICAS normais. Verde está nos VÍDEOS.
+
+ÂNCORAS (build de diagnóstico, só Msg(), zero mudança de comportamento):
+  [COR-A] apply_theora pós-DecompressFrame, ANTES da troca BGRA->RGBA -> bytes crus do centro/px0
+  [COR-B] mesma função, DEPOIS da troca                          -> a CPU corrompeu? (A!=B errado => swizzle CPU)
+  [COR-C] readback FORÇADO (remover gate MenuDebug::enabled()) + glGetTexLevelParameteriv INTERNAL_FORMAT
+          -> B ok mas C verde => formato interno da textura errado na criação
+  [COR-D] draw/shader do menu (a localizar via rg (iv))          -> C ok mas tela verde => dupla conversão/swizzle no sampler
+
+PIPELINE DE BUILD (você não sobe pro Actions manualmente; eu entrego FECHADO de uma vez):
+  1) diff completo das âncoras  2) commit message pronta  3) comandos git literais (add/commit/push)
+  4) grep único p/ extrair só [COR-*] do /sdcard/XRay/logs/*.log na volta.
+  Regra: eu NÃO toco no git nem no código sem seu OK explícito.
+
+GATE ATUAL: os 4 rg falharam por `-E` (no rg = encoding, não regex-estendida; | já é nativo) e o (i)
+  ficou mudo por `2>/dev/null`. Correção = tirar -E e o 2>/dev/null. Rodar Bloco-1 -> trazer output
+  -> eu monto o patch [COR-A..D] conforme (ii)/(iii)/(iv) revelarem se a âncora D entra na MESMA build.
+
+PRÓXIMA AÇÃO: colar output do Bloco-1. Nada de tangente até a fronteira do verde fechar.
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, pós-rg)
+FOCO REFORMATADO (1 problema): "por que TODO video Theora no Android fica verde/magenta em blocos?"
+  (O foco anterior 'video_window' era DISTRACAO causada por contador-global-limitado-a-5 no diag.)
+
+REFUTADO PELO CODIGO (nao e o bug):
+  - shader YUV2RGB no draw: NAO EXISTE no GLES (so comentario glSH_Texture.cpp:373). Ancora D MORRE.
+  - internalformat incompativel: textura criada GL_RGBA8 + init preto-opaco (413-425) + upload GL_RGBA. BATEM.
+  - swizzle BGRA->RGBA na CPU (126-134): verificado bit a bit -> bytes [R,G,B,A] corretos p/ GL_RGBA. CERTO.
+  - readback=00000000: FALSO-POSITIVO (gate MenuDebug::enabled()). Sinal descartado.
+
+NOVA HIPOTESE (causa raiz provavel): STRIDE MISMATCH no DecompressFrame.
+  video_window: w=336 mas y_stride=368 (padding macroblock 23x16 vs 21x16). Buffer frame = w*h linear.
+  Se DecompressFrame nao compensa y_stride ao copiar p/ buffer w*h -> linhas deslocam 32px -> lixo
+  colorido EM BLOCOS = padrao do print (faixas verdes + magenta). Telemetry le com stride certo (avgY~55
+  plausivel), mas o BUFFER QUE SOBE pode estar desalinhado. Explica 'todas as animacoes verdes'.
+
+CORRECAO DE FERRAMENTA: rg (i) veio mudo pq gamedata/ NAO esta no repo; dados reais em /sdcard/XRay/gamedata.
+  Regra: varredura de dados do jogo SEMPRE no caminho real, nunca em ~/xray-16/gamedata.
+
+GATE ATUAL (leitura, SEM editar, SEM propor patch ainda):
+  (A) rg DecompressFrame + tratamento de stride/pitch  <-- DECISIVO
+  (B) sed 360-470 glSH_Texture.cpp (criacao/init textura video)
+  (C) rg (i) CORRIGIDO em /sdcard/XRay/gamedata (mapear ogm do menu)
+  (D) grep y_stride vs w/h no log (validar generalizacao: voroni/water tbem stride!=width?)
+  -> com (A) eu sei se o verde nasce no stride; ai sim monto ancara [COR-STRIDE] no decompress.
+  Regra mantida: NAO toco codigo/git sem OK explicito. Patch so depois do gate fechar.
+
+PROXIMA ACAO: colar output de (A)(B)(C)(D). Nada de tangente ate 'onde o stride quebra' fechar.
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, pós-(A)(B)(D))
+REGRAS CORRIGIDAS:
+  - Dados do jogo = CAMINHO VIRTUAL / .db. NAO varrer com rg em gamedata/ fisica (nao existe).
+    Mapeamento ogm->menu vem do LOG (video_window/voroni_crop/water_crop/tuman/crow).
+  - Animacoes de fundo do menu = VIDEO Theora (dxUISequenceVideoItem -> CTexture::apply_theora).
+    Painelis cinzentos = textura ESTATICA. Verde esta nos VIDEOS.
+
+ACHADOS (ancorados em codigo):
+  - (D) y_stride = width + 32 EM TODOS os videos (336->368, 432->464, 576->608). Padding UNIVERSAL
+        => explica "todas as animacoes verdes". avgY medido com stride certo => NAO prova alinhamento do RGB.
+  - (B) linhas 457-460: plano1=V, plano2=U (ORDEM U/V INVERTIDA no caminho overlay). Se vazar p/ formula
+        YUV->RGB do DecompressFrame => verde<->magenta EM BLOCOS (sem skew) = BATE com o print.
+  - Refutados: shader YUV2RGB (nao existe GLES), internalformat (RGBA8 bate), swizzle BGRA->RGBA (certo),
+        readback=0 (falso-positivo por gate MenuDebug).
+
+HIPOTESE ATUAL (unica viva): bug na CONVERSAO YUV->RGB CPU dentro de CTheoraSurface::DecompressFrame
+  (ordem U/V e/ou nao-compensacao de stride ao escrever buffer linear data). NAO e stride puro (print
+  mostra blocos, nao skew); NAO e swizzle; NAO e shader.
+
+GATE FINAL DE LEITURA (antes do patch, p/ compilar de primeira):
+  sed -n '213,410p' src/xrEngine/xrTheora_Surface.cpp  -> ver formula real (variaveis, ordem U/V, stride).
+  -> com isso eu entrego PACOTE UNICO: diff das ancoras [COR-UV]/[COR-STRIDE]/[COR-A]/[COR-B] + readback
+     forcado + INTERNAL_FORMAT, commit message, comandos git (add/commit/push). Push dispara Actions->APK.
+  Regras: NAO mexer no .ogm. NAO "corrigir" cor as cegas. NAO tocar codigo/git sem OK explicito.
+
+PROXIMA ACAO: colar sed 213-410. Nada de tangente ate "onde o verde nasce na formula" fechar.
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, pós-corpo DecompressFrame)
+CAUSA RAIZ LOCALIZADA (na formula, na ESCOLHA DE CAMINHO):
+  DecompressFrame tem 2 caminhos:
+    CAMINHO 1 (!bShaderYUV2RGB || kGlesForceCpuYuv2Rgb): CPU converte YUV->RGB -> data=color_rgba(R,G,B,255). OK.
+    CAMINHO 2 (else): empacota YUV CRU (common_part|y) -> espera shader yuv2rgb converter na amostragem.
+  CONTRADICAO no repo:
+    glSH_Texture.cpp:373 -> "GLES UI has NO YUV2RGB shader".
+    xrTheora_Surface.cpp DBG-CURE-A -> "yuv2rgb.ps CONVERTE" e seta kGlesForceCpuYuv2Rgb=false.
+  Com kGlesForceCpuYuv2Rgb=false, condicao vira if(!bShaderYUV2RGB):
+    bShaderYUV2RGB=true  -> CAMINHO 2 -> YUV cru lido como RGB -> VERDE/MAGENTA EM BLOCOS (= o print).
+    bShaderYUV2RGB=false -> CAMINHO 1 -> RGB correto.
+  HIPOTESE FORTE: no Android bShaderYUV2RGB=true (herdado/desktop/mal-detectado) + sem shader GLES
+    -> Caminho 2 -> verde. A "cura" DBG-CURE-A inverteu na direcao errada p/ GLES (possivel regressao).
+
+DESCARTADO POR MATEMATICA (nao e o bug):
+  - STRIDE: com _width=0 (apply_theora chama DecompressFrame(...,0,pos)), AMBOS os caminhos avancam
+    width por linha / 2*width por par -> buffer linear exato. Stride compensado. Print = blocos, nao skew.
+  - formula BT.601 do Caminho 1: correta. swizzle BGRA->RGBA do apply_theora: correta (verificado antes).
+  - internalformat RGBA8: bate com upload. readback=0: falso-positivo (gate MenuDebug).
+
+DECISAO DE METODO: se (1)(2)(3)(4) confirmarem "Caminho 2 sem shader", o FIX e 1 linha/1 define
+  (forcar Caminho 1 no Android = kGlesForceCpuYuv2Rgb=true OU bShaderYUV2RGB=false no GLES).
+  LIMPO, NATIVO, SEM GAMBIARRA, SEM build de ancoras. Alinha com "solucoes nativas, sem traducao".
+
+GATE ATUAL (leitura, SEM editar, SEM build):
+  (1) grep bShaderYUV2RGB/kGlesForceCpuYuv2Rgb no LOG runtime  <- decide o caminho
+  (2) rg bShaderYUV2RGB em src (atribuicao)
+  (3) rg yuv2rgb em src + *.ps/*.glsl/*.hlsl (shader existe no GLES?)
+  (4) rg kGlesForceCpuYuv2Rgb na bak_cureA (valor antes da inversao = prova regressao?)
+  -> com (1)-(4) eu FECHO a causa raiz sem nenhuma ancora. Ai proponho o fix de 1 linha + peco OK.
+
+PROXIMA ACAO: colar output (1)(2)(3)(4). Foco unico: "qual caminho roda e por que o shader nao ta la".
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, CAUSA RAIZ FECHADA por logica)
+LIÇÃO METODOLÓGICA (output provou o medo do usuario):
+  LOG ls-t = (bShaderYUV2RGB=1, kGlesForceCpuYuv2Rgb=1)  -> Caminho 1 (correto)
+  CODIGO ATUAL working tree = (..., kGlesForceCpuYuv2Rgb=0) -> Caminho 2 (verde)
+  => LOG e CODIGO SAO DE BUILDS DIFERENTES (DESSINCRONIA). Ancora no codigo atual comparada
+     com log antigo mediria CAMINHOS OPOSTOS => verde passaria despercebido. EXATAMENTE o risco
+     que o usuario apontou. REGRA PERMANENTE: log so vale se vier do MESMO build/commit que o
+     codigo instrumentado; log deve carregar hash do commit.
+
+CAUSA RAIZ (deterministica, sem ancora, sem readback, sem .ogm):
+  Android: bShaderYUV2RGB=1 (default linha 23 vence). Codigo atual setou kGlesForceCpuYuv2Rgb=FALSE
+  (linha 224) com justificativa ERRADA "yuv2rgb.ps CONVERTE". Condicao 260 (!1||0)=false -> CAMINHO 2
+  -> empacota YUV CRU esperando shader yuv2rgb. MAS GLES mobile NAO TEM esse shader (glSH_Texture:373
+  + android_gles_renderer:998 HWSupportsShaderYUV2RGB=false; yuv2rgb so existe no desktop rgl_shaders).
+  -> YUV cru amostrado como RGB -> VERDE/MAGENTA EM BLOCOS (= o print). NAO e stride (matematica:
+  _width=0 -> ambos caminhos alinham), NAO e swizzle (verificado), NAO e alpha, NAO e .ogm.
+  REGRESSÃO: bak_cureA linha 223 tinha =true (Android força CPU = correto); trocar p/ false foi o bug.
+
+FIX (1 linha, nativo, imune a ambiguidade de bShaderYUV2RGB):
+  xrTheora_Surface.cpp linha 224 (branch __ANDROID__): kGlesForceCpuYuv2Rgb false -> true.
+  Com =true, (!b||true)=true SEMPRE -> Caminho 1 (CPU converte) no Android, independente de b.
+  Desktop (linha 226) fica false intocado (shader PC_GL existe lá). Zero comportamento extra.
+
+VALIDACAO SEM DESSINCRONIA: rebuild limpo do commit c/ fix; log carrega hash; checar NO MESMO log
+  kGlesForceCpuYuv2Rgb=1 E tela sem verde. Telemetria de caminho (linha 232) JA EXISTE -> sem ancora nova.
+
+STATUS: aguardando OK do usuario p/ APLICAR o diff de 1 linha (ele prefere git/build manuais ->
+  eu dou os comandos git p/ ele colar; eu NAO faço push). Regras mantidas: no .ogm, no cor as cegas,
+  no git sem OK.
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, MINHA TESE ANTERIOR REFUTADA PELO USUARIO)
+ERRO MEU ASSUMIDO: propus fix "kGlesForceCpuYuv2Rgb=true" como causa raiz fechada por logica.
+  REFUTADO por 2 evidencias do usuario:
+   (1) true JA foi testado no passado e o menu continuou verde => forcar Caminho 1 (CPU) NAO resolve.
+   (2) o teste fisico do usuario mexeu em /sdcard/XRay/gamedata/shaders/gl/yuv2rgb.ps e MUDOU a tela
+       => o shader yuv2rgb.ps RODA no Android e controla a cor. Logo bShaderYUV2RGB=1 e VERDADEIRO no
+       runtime; Caminho 2 (YUV cru) + shader na GPU e o caminho ativo. O verde nasce NO SHADER, nao no C++.
+  Lição: NUNCA fechar causa raiz por logica ignorando historico de testes fisicos do usuario.
+
+NOVA DIRECAO (empirica, metodo do usuario = teste fisico + cruzar dados, SEM build/SEM git):
+  ALVO = matematica de conversao dentro de yuv2rgb.ps (coeficientes R/G/B e ordem U/V e swizzle .bgr).
+  Evidencia parcial do teste alpha: verde em BLOCOS coesos (nao skew) => troca de canal/coeficiente no
+  shader, nao stride. Mudar alpha nao trouxe o video => nao e so alpha. Swizzle .bgr permaneceu e verde
+  persistiu => suspeita forte de U<->V e/ou R<->B errado no shader.
+
+GATE ATUAL (leitura pura, zero edicao):
+  cat yuv2rgb.ps ATUAL + ls backups + diff com original. -> eu leio a conversao real.
+  DEPOIS: desenho micro-testes fisicos no shader (1 hipotese cada: U<->V, .bgr<->.rgb, coef G),
+  cada um com rollback de 1 comando; usuario me diz "verde virou X" -> cruzamos dados -> culpado.
+
+GIT/BUILD: diagnostico 100% runtime agora. Quando (e so quando) tiver correcao real do shader, ensino
+  subir pro GitHub Actions em 3 comandos colados, 1 linha de explicacao cada, no ritmo do usuario.
+  Regras mantidas: no .ogm, no cor as cegas, no git sem OK, log so vale se do MESMO build.
+
+PROXIMA ACAO: colar cat/ls/diff do yuv2rgb.ps. Foco unico: "qual linha do shader converte errado".
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, leitura do yuv2rgb.ps)
+NAO FECHADO POR LOGICA (regra apos meu erro anterior). Leitura do shader gerou HIPOTESE + SONDA fisica.
+EMPACOTAMENTO C++ Caminho2 (bShaderYUV2RGB=1 roda no Android): bytes LE [v,u,Y,255] + upload GL_RGBA
+  => t.r=V, t.g=U, t.b=Y, t.a=255. Mapeamento correto teorico: Y=t.b, U=t.g, V=t.r (sem swizzle/negacao).
+COMPARACAO:
+  original(.bgr): Y=t.r=V (ERRADO), U=t.g (ok), V=t.b=Y (ERRADO) => Y<->V trocados.
+  mode28 atual:   Y=t.r=V (err), U=1-t.b=1-Y (err), V=1-t.g=1-U (err) => tudo errado+negado.
+HIPOTESE: verde persiste porque NENHUM estado poe luma no canal certo; original ja nascia Y<->V invertido;
+  mode28 piorou. Consistente com print (blocos coesos, nao skew) e com "mexer no shader muda a tela".
+INCERTEZA QUE IMPEDE FECHAR: endianness / common.h / tex2D podem mudar o vec4. So sonda fisica elimina.
+SONDAS (1 pergunta binaria cada, metodo do usuario, rollback 1 cmd):
+  PROBE-1 Y-only grayscale (Y=t.b): cena P&B reconhecivel => confirma t.b=luma; lixo => recalibra p/ t.r/t.g.
+  PROBE-2 U-only (U=t.g). PROBE-3 V-only (V=t.r). Shader final = composicao dos 3 confirmados, NAO chute.
+STATUS: aguardando print da PROBE-1. Git/Actions SO depois dos 3 canais travados.
+Regras: no .ogm, no cor as cegas, no git sem OK, log so vale do MESMO build, NAO fechar causa por logica.
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, JOGO PAROU DE ABRIR apos rollback)
+ERRO MEU ASSUMIDO (rollback): mandei restaurar bak_lab_original (shader antigo .bgr), mas o estado que
+  ABRIA era o mode28 salvo em .bak_probe1_*. Restaurar o original + limpar cache pode ter feito o boot
+  de shaders/launcher falhar. VERDE ADIADO; problema UNICO agora = "fazer o jogo abrir de novo".
+RECUPERACAO SEGURA: restaurar .bak_probe1_* (mode28, empiricamente abre) + limpar shaders_cache_oxr.
+HIPOTESE ALTERNATIVA (se mode28 nao abrir): launcher valida manifesto/checksum do cache; apagar cache
+  quebrou validacao -> NAO apagar mais nada, ler log (Passo1-a) e tratar manifesto via fluxo do launcher.
+GATE ATUAL (leitura): Passo1 (a)log boot (b)md5 shader vs backups (c)listar backups (d)manifesto/cache.
+  -> (a) decide: erro de shader => Passo2 (mode28); erro de manifesto => tratar integridade sem chute.
+Regras: no .ogm, no cor as cegas, no git sem OK, log so vale do MESMO build, NAO fechar causa por logica,
+  NAO apagar cache/manifesto sem ver o log. Um problema por vez: abrir o jogo PRIMEIRO, verde DEPOIS.
+
+## [2026-12-06] Bloco Theora-menu — VERDE (registro via comando, JOGO NAO ABRE = boot do launcher)
+LOG COLADO = STALE (sessao que ABRIU): yuv2rgb compilou (program=163), engine chegou em CHW::Present,
+  SEM fatal/abort/crash no grep. DBG-P2 agora FUNCIONA e GPU==CPU pixel a pixel => upload OK; verde e a
+  CONVERSAO dentro do yuv2rgb.ps (lab_original .bgr poe luma/croma em canal errado). ADIADO.
+TRAVAMENTO REAL (hipotese, a confirmar por (1)): cache shaders_cache_oxr VAZIO (apagado no meu rollback
+  errado) + launcher valida integridade/manifesto => boot do launcher morre ANTES do engine logar.
+MEU ERRO DE ROLLBACK: restaurei lab_original (md5 f3ad954b) EM VEZ do mode28 (bak_probe1, md5 12f37948,
+  baseline que abre) E apaguei cache. Troquei 2 variaveis de uma vez. NAO repetir.
+PLANO 1-VARIAVEL:
+  (1) ls -lt logs + stat engine_early -> tem log fresco de hoje? se NAO, boot morreu no launcher.
+  (2) find backups de shaders_cache/manifesto shader em _audit -> destravar integridade por cp, sem adivinhar.
+  (4) sintoma exato do usuario (preta/gira/crash dialog/nada).
+  PASSO A: cp bak_probe1 -> yuv2rgb.ps (mode28), NAO apagar cache. Abre? sim=>culpado era lab_original.
+           nao=>culpado cache/integridade, shader inocente no travamento.
+  PASSO B: so com (2). restaurar backup de cache/manifesto OU deixar launcher regenerar (watchdog?).
+VERDE: volta a ser foco SO depois de abrir. Evidencia nova a favor do shader: GPU==CPU no DBG-P2.
+Regras: no .ogm, no cor as cegas, no git sem OK, log so vale do MESMO build, NAO fechar causa por logica,
+  NAO apagar cache/manifesto sem ver log, ISOLAR 1 variavel por teste.
+
+## [2026-12-05] Bloco Theora-menu — VERDE (registro via comando, CORRECAO DE DATA + refutacao)
+ERRO MEU ASSUMIDO: usei relógio de contexto (6/dez) e tratei o log de 21:03 como "ontem", montando a
+  hipótese "launcher mata antes do nativo logar". REFUTADO: para o dispositivo do usuario HOJE = 5/dez,
+  e 21:03 É a sessão atual. O nativo LOGOU (engine_early 139KB + openxray 34KB, chegou no Present).
+  Logo nao ha bloqueio antes do engine. REGRA: clock do DISPOSITIVO manda, nao meu contexto.
+PROBLEMA RECALIBRADO: 21:03 = engine abriu, renderizou, e fez t_shutdown LIMPO sem tela útil. NAO é
+  crash, NAO é segfault, NAO é hang com fatal. É ENCERRAMENTO GRACIOSO disparado FORA do engine.
+  Por isso nenhum grep fatal/abort/crash achou nada: nao ha crash para achar.
+HIPOTESES (a testar, NAO fechadas): (1) watchdog/ANR do Android matando o app (SIGKILL/ANR nao caem no
+  native_crash nem no stdout; aparecem no logcat do sistema / /data/anr). Gatilho suspeito = eu apaguei
+  shaders_cache_oxr -> boot compila on-demand -> estoura tempo-limite. MAS 21:03 compilou yuv2rgb e chegou
+  no Present, entao se for watchdog, disparou DEPOIS do 1o frame (muda a historia). (2) launcher (Java)
+  chamando destroy()/finish() apos validacao/timeout interno.
+DADO ESTRANHO (anoto, nao explico): 20:53 kGlesForceCpuYuv2Rgb=1 vs 21:03 =0, sem rebuild C++ aparente
+  => dessincronia build/log (um dos dois logs nao veio do build que se acha). Log so vale casado c/ build.
+SEQUENCIA 5/dez: 20:52 native_crash (SIGTRAP assert SelectRenderer, morreu no boot renderer); 20:53 ABRIU
+  (verde, landscape 1600x720, =1); 21:03 abriu+fechou (t_shutdown, portrait 720x1600, DBG-P6 muitos 0,0,0, =0).
+GATE ATUAL (leitura, zero edicao): (K) find -newermt 21:04 (houve tentativa depois?); (I) ls -la logs
+  (o 20:53 foi sobrescrito/rotacionado? comparar fim das duas sessoes) + 40 linhas antes do t_shutdown
+  de 21:03; (J) procurar logcat/ANR/traces salvos (/data/anr se root; adb logcat -b crash/system se tiver);
+  (H2) rg flags skip-verify/regen/watchdog/destroy/finish no launcher.
+PERGUNTA SINTOMA (1 frase): (a) menu verde 1-2s e fecha sozinho => watchdog/destroy; (b) tela preta congela
+  => hang; (c) gira e volta pro launcher sem tela => abort cedo; (d) nada.
+REGRAS: no apagar cache, no restaurar lab_original, no git/Actions agora, no .ogm/C++/shader, no fechar
+  causa por logica, 1 problema por vez = ABRIR. VERDE adiado (DBG-P2 20:53 GPU==CPU; clearColor amarelo-verde
+  = pista futura do yuv2rgb.ps) so depois de abrir.
+
+## [2026-12-05] Bloco Theora-menu — VERDE (registro via comando, CACHE REFUTADO PELA 2a VEZ pelo dado do usuario)
+DADO DO USUARIO (teste da manha): o cmd do mode28 GRAVA mode28 + APAGA shaders_cache_oxr no mesmo bloco,
+  e o jogo ABRIU (magenta, print 10:56). Estado atual (Passo A) = .ps mode28 (md5 12f37948, byte-a-byte
+  igual ao heredoc da manha) + cache vazio. = MESMO ESTADO da manha que abria. LOGO cache vazio NAO e o
+  gate (refutado 2a vez) e os arquivos que EU toquei NAO explicam o nao-abrir agora.
+IMPLICACAO: causa migrou p/ FORA dos meus toques = runtime do sistema (memoria/processo residindo/lock)
+  OU arquivo que nunca abordei. Casa c/ (K) vazio + "nao da fatal error" = morte silenciosa externa
+  (SIGKILL/ANR) que nao passa pelo handler de crash do engine.
+(B1/C2): launcher = SDLActivity PADRAO do SDL (backtrace Java_org_libsdl_app_SDLActivity_nativeRunMain;
+  nenhum .kt/.java do launcher no repo). NAO ha gate de manifesto em Java. Abort = assert C++ (20:52
+  SIGTRAP SelectRenderer) OU SIGKILL/ANR externo (agora, sem native_crash novo => pende p/ externo).
+TESTE 1-VARIAVEL (sem tocar arquivo): fechar Termux+apps pesados (RAM) > Config>Apps>[jogo]>Forcar parada
+  (so mata processo, nao apaga dados/cache disco) > reabrir > SINTOMA visual (a tela-some/b preta-congela/
+  c gira-volta-launcher/d nada). Abriu=>era runtime; nao abriu=>(C3)/(C4) dizem processo preso ou RAM.
+GATE ATUAL (leitura): (C1) cat AndroidManifest (package/activity/processes/persistent/hwAccel);
+  (C2) find .kt/.java do launcher (confirma SDLActivity padrao); (C3) ps grep xray/sdl (processo residindo?);
+  (C4) /proc/meminfo + free (hipotese LMK). + PERGUNTA SINTOMA (ainda sem resposta do usuario).
+REGRAS: no apagar cache, no restaurar lab_original, no shader/.ogm/C++, no git/Actions agora (build nao
+  destrava boot: SDLActivity padrao + morte runtime => APK novo morto igual), no fechar causa por logica,
+  no usar timestamp como prova, 1 problema por vez = ABRIR. Clock do DISPOSITIVO manda (5/dez).
+VERDE (adiado, tese do usuario confirmada): magenta(10:56 mode28) + verde(lab/mode28) = yuv2rgb.ps controla
+  a cor; DBG-P2 20:53 GPU==CPU (upload OK). Foco verde SO depois de abrir.
+
+## [2026-12-05] Bloco Theora-menu — VERDE (registro via comando, HIPOTESE LAUNCHER MORTA + virada p/ PERMISSAO)
+USUARIO CORRIGE (fatos do estado ATUAL, nao da visao do projeto): "nao pre-compila shaders, nao e launcher
+  de fato, e build que abre o jogo direto; shaders GL gerados pelo termux; estao em gamedata". Logo minha
+  hipotese "pipeline/manifesto do launcher dessincronizado" esta MORTA. REGRA: estado atual descrito pelo
+  usuario manda, nao a memoria de futuro do projeto (launcher que FARÁ pré-compilação).
+CAUSAS RESTANTES de abort silencioso (estado arquivos == manha, RAM descartada, sem launcher gate):
+  (#1, MAIS FORTE) permissao MANAGE_EXTERNAL_STORAGE do XRay revogada/resetada => app nao le /sdcard/XRay
+     => abort antes do nativo => (K) vazio + sem fatal + "de manha abria". INDEPENDENTE do Termux (permissoes
+     separadas; meu cat/find no Termux NAO garante acesso do XRay).
+  (#2) algo no XRayActivity.java (unico onCreate custom) com finish()/return silencioso dependente de estado.
+  (#3) binario de shader em gamedata/shaders/gl gerado via termux (glslangValidator?) corrompido por mim —
+     so importa se o engine CARREGA binario em vez de compilar do .ps (log mostrava SHADERCOMPILED runtime).
+GATE ATUAL (leitura, zero apagar/rebuild/git): (D1) cat XRayActivity.java inteiro + grep permission/
+  MANAGE_EXTERNAL/getExternal/finish/return/onCreate/nativeRunMain; (D4) ls gamedata/shaders/gl + find
+  binarios .spv/.glb/.bin/.compiled/.cache + md5 yuv2rgb.ps (confirma mode28).
+PERGUNTAS USUARIO (sem comando): (1) Config>Apps>XRay>Permissoes: "Todos os arquivos"/MANAGE_EXTERNAL
+  CONCEDIDO? (decide #1); (2) SINTOMA a/b/c/d: (c) gira-e-volta-sem-tela = abort antes do nativo (casa #1/#2).
+"CRIAR NOVOS SHADERS GL": so destrava se (D4) mostrar binario corrompido; se so fonte .ps/.vs, boot NAO
+  depende de binario e a ideia nao destrava. Respondo depois do (D4), sem chute.
+REGRAS: no apagar nada antes de D1/D4+permissao, no restaurar lab_original, no shader/.ogm/C++, no git/
+  Actions agora, no fechar causa por logica, no usar timestamp como prova, 1 problema por vez = ABRIR.
+  Clock do DISPOSITIVO manda (5/dez). VERDE adiado (yuv2rgb.ps controla a cor; DBG-P2 GPU==CPU upload OK).
+
+## [2026-12-06] DESASTRE OPERACIONAL MEU + ROLLBACK (registro via comando)
+ERRO MEU (assumido): no "Passo 2" ordenei mv "$GL" -> .corrupted ANTES de validar o git archive; /tmp e
+  read-only no Termux => archive/tar falharam, $SRC inexistente, cp -a falhou, MAS o mv ja tinha movido o
+  gl/. Resultado: gl/ sumiu (contagem 0). Causa: usei mv (nao cp) e /tmp (nao existe gravavel) e nao
+  validei antes de mover. REVERSIVEL porque mv preserva: backup .corrupted_20261206_000824 intacto.
+ROLLBACK FIEL (1 mv, sem /tmp, sem git): mv gl.corrupted_... -> gl. VALIDAR: md5 yuv2rgb.ps == 12f37948
+  (mode28, estado pre-erro) + contagens + shared/iostructs presentes. NAO usar git archive agora (traria
+  commit, perderia mode28 e misturaria variaveis no incendio). git archive fica como OPCAO futura consciente.
+RESPOSTA CONCEITUAL (pergunta legitima do usuario "por que pasta gl em disco?"): shaders = codigo de GPU do
+  jogo em HLSL (DX). Winlator roda OpenXRay WINDOWS (backend DX, consome HLSL/bytecode dos .db, emulado) =>
+  nao precisa pasta gl. Port Android usa backend GLES (xrRenderGL): GLES nao fala HLSL, fala GLSL ES; o port
+  traduz HLSL->GLSL EM RUNTIME a partir dos fontes em disco (por isso SHADERDUMP/.essl). Estrategias: (a)
+  embutir/gerar em build (usuario so joga) vs (b) traduzir runtime (precisa fontes em disco). OpenXRay GLES
+  usa (b). CRITICA DE UX DO USUARIO E VALIDA: exigir pasta gl na mao e fragil; solucao correta = migrar p/
+  (a) embutir no APK/gerar em build/empacotar nos .db = exatamente o que o LANCADOR dele deve fazer (pre-
+  empacotar, como ja faz c/ ASTC). Decisao de arquitetura FUTURA, nao bug de agora. NAO refactorizar backend
+  no meio do incêndio.
+DIAGNOSTICO POS-ROLLBACK (sem fechar por logica): (K2) status vazio => working tree provavel = commit (com
+  ressalva .gitignore de *.bak/_bak_* explicando tensao 388 itens disco vs 444 git rastreados). Logo "faltar
+  arquivo" PROVAVELMENTE nao era a causa do nao-abrir. Suspeita do usuario (shaders bugam) pode ser certa por
+  OUTRO mecanismo: traducao runtime falhando num shader (preto=nada desenhou) OU config/renderer
+  (user_android_display.ltx) OU lock/task (Dor A). Nenhuma fechada por logica. Retomar com LEITURA apos o
+  gl/ voltar, sem mutar filesystem.
+REGRAS: validar destino ANTES de mover (cp > mv quando risco; nunca /tmp no Termux, usar $HOME/sdcard);
+  1 problema por vez = ROLLBACK primeiro, depois diagnosticar; no git archive sem escolha consciente; no
+  fechar causa por logica; no refactorizar backend agora. Clock dispositivo manda.
+
+## [2026-12-06] EXTRACAO DO COMMIT gl/ com GUARDAS (registro via comando, aplicando licao do desastre)
+LICAO APLICADA: (1) extrair p/ $HOME (gravavel), NUNCA /tmp (read-only Termux); (2) VALIDAR contagem==444
+  + criticos (common.h, shared/common.h, yuv2rgb.ps, accum_base.ps) + iostructs ANTES de mover gl/. Se
+  validacao falha => abort sem tocar em gl/. Isso entrega a garantia "nao falta arquivo" que o usuario pediu.
+FLUXO: (A) mapa do estado (gl/ existe? BK1 .corrupted_20261206 existe? branch/HEAD/ls-files). (B) git archive
+  HEAD gl/ -> tar em $HOME/glrestore_<ts> -> valida -> backup gl/ atual (.pre_restore_<ts> so se nao-vazio)
+  -> cp -a do temp validado -> limpar shaders_cache_oxr -> verificar pos (contagem==444 + md5/ultima linha
+  dos criticos + shared/iostructs). Rollback em camadas: .pre_restore_<ts> OU BK1 .corrupted_20261206.
+BRANCH: local = android-port-glrender (HEAD d09526967); screenshot GitHub = android-port. Extraio do HEAD
+  LOCAL (casa c/ binario buildado do repo local). Divergencia anotada, nao resolvida agora.
+EXPECTATIVA: md5 yuv2rgb.ps MUDA (vira o original do commit, nao mode28 12f37948) => video volta a cor
+  ORIGINAL (verde/magenta de fabrica), NAO preto. Dor A (nao abre/trava por fonte truncada/faltando) deve
+  resolver; Dor B (conversao) volta ao estado conhecido e fica na fila p/ atacar depois, com fontes limpos.
+REGRAS: no compile.py (engine traduz runtime), no .ogm/C++/.so/config/commandline/logs, no git push/Actions
+  (op arquivos, nao build), no remendiar, no mover sem validar antes. 1 problema por vez = ABRIR com gl/
+  integro do commit. Clock dispositivo manda.
+
+## [2026-12-06] EXTRACAO DO COMMIT gl/ EXECUTADA COM SUCESSO (registro via comando)
+RESULTADO (evidencia): extraido 444 == commit 444; pos-install gl/ = 444; common.h + shared/common.h
+  terminam em #endif (nao truncados); accum_base.ps em }; iostructs/ + shared/ presentes; cache limpo;
+  backup do baguncado (484 arq) em .pre_restore_20261206_103942. Garantia "nao falta arquivo" entregue
+  por numero (444==444), nao por promessa.
+ACHADO FORENSE (muda mira da Dor B): yuv2rgb.ps restaurado = md5 f3ad954b5ba8b7396cc16bd6a26b904e =
+  EXATAMENTE o bak_lab_original do turno PROBE. Logo commit = lab_original = shader de fabrica = VERDE
+  (prints 09:09/00:19). mode28 (12f37948) era meu teste = MAGENTA (print 10:56). Extracao devolveu o
+  ORIGINAL de fabrica => baseline correta p/ atacar Dor B depois (partir do shader nativo, nao do mode28).
+HONESTIDADE (nao over-claim): (K2) status vazio ja dizia working tree == commit; gl/ NUNCA faltou arquivo,
+  estava POLUIDO (~40 detritos meus: .bak/_bak_test*/hmodel.bak67*/lmodel.bak67*/yuv2rgb.bak_*). Diferenca
+  484->444 = limpeza de detritos. ENTao extracao resolve COM CERTEZA se o travamento vinha de detrito
+  interferindo (loader globando .bak / include truncado por teste). MAS se o nao-abrir era lock de log /
+  task singleInstance presa / config renderer, extracao NAO mexe -> breaker outro, nao gl/. NAO declaro
+  Dor A resolvida; declaro baseline limpa + teste = ABRIR.
+BIFURCACAO DO ABRIR (resultado decide, nao narrativa): (a) menu+video VERDE => gl/ nao e mais breaker,
+  Dor B volta a fabrica (verde), ataca conversao do original; (b) PRETO total => breaker NAO era gl/
+  (fontes integros) -> mira config/renderer (user_android_display.ltx, commandline -ltx user_android_display)
+  ou FBO; (c) nao abre/gira-congela => Dor A pura (lock/task), independente de shader; (d) overlay verde
+  c/ texto => transcreve (enable_log_overlay ainda ativo). NENHUM patch de shader/codigo agora; 1o sintoma,
+  depois mira, metodo do usuario, 1 problema por vez.
+ROLLBACK (cinto, NAO recomendado): rm -rf gl && mv gl.pre_restore_20261206_103942 gl. Commit limpo e a
+  baseline certa; rollback so se precisar do mode28/detritos de proposito.
+REGRAS: no patch shader/codigo sem sintoma do abrir, no git push/Actions, no .ogm/C++/.so/config agora,
+  no fechar causa por logica, no over-claim. Clock dispositivo manda. PROXIMA ACAO: usuario ABRE e da o
+  sintoma (a/b/c/d) em 1 frase.
+
+## [2026-12-06] overlay OFF confirmado + PROBE-RAW armada (transicao p/ Dor B)
+CONFIRMADO (print 10:55): rm enable_log_overlay.txt funcionou; menu verde SEM texto cobrindo => verde
+  observado agora = PURAMENTE video de factory (baseline observavel limpa p/ sondas). Dor A fechada.
+PROXIMA ACAO: backup factory 1x (cp idempotente) -> PROBE-RAW (texel cru float4(t.r,t.g,t.b,1.0)) ->
+  limpar cache -> abrir -> print. Derivacao (Y<->V trocados no factory) segue HIPOTESE; PROBE-RAW decide
+  (binario: reconhecivel-cores-deslocadas=YUV cru / P&B=canal luma / lixo=recalibrar endianness). NAO fix
+  do verde antes das sondas. Restore disponivel (cp factory_backup). Regras mantidas: no logic-close, no
+  git/C++/.ogm, 1 problema por vez = mapear canal -> compor fix.
+
+## [2026-12-06] PROBE-RAW respondeu (YUV cru confirmado) + PROBE-FIX-candidato armada
+BINARIO DA PROBE-RAW: cena RECONHECIVEL em P&B + manchas de croma (anel de energia, barco). NAO lixo/preto/
+  verde/magenta. => texel que chega = YUV CRU; verde do factory = CONVERSAO em canais trocados, NAO falta de
+  dado (upload OK, CPU center real). Dor B = conversao, confirmado por observacao.
+NAO TRAVADO POR OLHO: manchas coloridas ambiguas p/ deduzir canal Y/U/V; regra = no fechar por interpretacao
+  de cor de print. Travo por sonda com resultado observavel.
+DERIVACAO DE CODIGO (solida, nao chute de cor): Caminho2 common_part=255<<24|u<<8|v, y00=Y<<16, LE, upload
+  GL_RGBA => bytes [v,u,Y,255] => t.r=V,t.g=U,t.b=Y. Factory faz Y=t.r,V=t.b (.bgr) => TROCA Y<->V. U=t.g igual
+  nos dois. Candidato = corrigir Y<->V mantendo coeficientes BT.601 do factory (ja corretos).
+PROBE-FIX-candidato: Y=t.b,U=t.g,V=t.r + coeficients factory. TESTE de alta prioridade, NAO cura declarada.
+  Backup factory ja existe em $ORIG_BAK (idempotente); candidato sobrescreve yuv2rgb.ps (que era PROBE-RAW).
+TABELA DE INTERPRETACAO (print julga): cores naturais => fix pronto (gravar definitivo); P&B+tint uniforme =>
+  U/V trocados (proxima U=t.r,V=t.g); iluminacao invertida/plana => t.b nao e luma (isolar Y em t.r/t.g);
+  verde/magenta como antes => derivacao falhou (swizzle/formato interno) -> isolamento por canal; lixo/preto
+  => recalibrar modelo de bytes. Cada linha = passo binario.
+GUARDAS: no recriar backup se existir; no /tmp; limpar shaders_cache_oxr a cada sonda; restore via cp factory_backup.
+REGRAS: no fechar por logica/interpretacao de cor; no git/C++/.ogm; 1 problema por vez = travar mapeamento ->
+  compor fix. PROXIMA ACAO: usuario roda PROBE-FIX-candidato, abre, print, traz. Eu leio pela tabela e decido
+  (fix definitivo OU proxima sonda de isolamento).
+
+## [2026-12-06] FIX-candidato FALHOU (tabela: verde/magenta como antes) -> PROBE-3CH (isolamento por estrutura)
+LEITURA DA FIX-candidato (pela tabela que eu defini): print = verde saturado em BLOCOS (ceu/agua/veg) +
+  magenta em BLOCOS (anel/manchas), barco/ferradura/nuvens P&B. Cai na linha "verde/magenta como antes"
+  => DERIVACAO DE BYTES FALHOU em algum ponto (ordem/swizzle/caminho). NAO remendo teoria; tabela manda
+  ISOLAMENTO POR CANAL. Honesto: rotulei Y=t.b e montei BT.601; se certo seria cor natural/P&B+tint, nao
+  verde/magenta em blocos (assinatura de luma<->croma trocados grosseiramente).
+PROBE-3CH (1 print, por ESTRUTURA, sem interpretar cor): colunas t.r|t.g|t.b em grayscale, float4 sem
+  .bgr inline (testa de quebra hipotese "swizzle .bgr inline traduzia errado"). Canal com FORMA
+  reconhecivel (barco/usina/ferradura/nuvens) = LUMA (Y). Outros dois = croma (borrao/mancha). Se as 3
+  colunas confusas/branch quebrado -> fallback sondas separadas (codigo linear, sem if).
+PROXIMO (pos-Y travado): PROBE-UV em faixas horizontais (cima = U=a,V=b; baixo = U=b,V=a; BT.601 sobre Y
+  travado). 1 print: lado com cor natural = fix. U vs V travado por observacao, nao por cor relativa.
+PISTA ALPHA DO USUARIO (registrada, NAO descartada, FORA de ordem agora): no Caminho2 alpha do texel = 255
+  constante (common_part=255<<24|u<<8|v), entao saida 1.0 vs t.a = idêntico. A "melhora" do teste alpha
+  antigo provavelmente veio da MUDANCA DE LEITURA (float4 vs .bgr inline), nao do alpha. PROBE-3CH ja usa
+  float4 sem .bgr => testa essa variavel. Se 3CH limpa, hipotese ".bgr inline errado" ganha forca e fix pode
+  ser so float4+mapeamento correto, SEM alpha. Alpha = refinamento POS-mapeamento; testar antes = chute que
+  ja me queimou (mode28, FIX). Observacao do usuario anotada como dado a cruzar depois.
+GUARDAS: backup factory idempotente (cp, nao mv); sem /tmp; limpar shaders_cache_oxr a cada sonda; restore
+  via cp factory_backup. REGRAS: no fechar por logica/interpretacao de cor; no git/C++/.ogm; 1 problema por
+  vez = travar Y (estrutura) -> travar U/V (BT.601) -> so então alpha como refinamento. PROXIMA ACAO: usuario
+  roda PROBE-3CH, abre, print, traz. Eu leio por ESTRUTURA e decido Y (ou caio p/ sondas separadas).
+
+## [2026-12-07] U2 mata alpha/corvo (no-op) + tabela nao fecha = PROVA de fator oculto em shader-mode -> PIVO: Path2 CPU-mode (recomendado, = build safe + sonho do usuario) vs Path1 factory .essl
+U2+essl (texto): alpha=0 em 40 LOAD => m_alpha null => subst_alpha (R1) NUNCA roda => alpha texel=255 =>
+  YUVA.a=1.0; essl teste-alpha mostra YUVA.bgr PRESERVADO (=factory). Logo teste-alpha = float4(_Y+_U+_V+_S,1.0)
+  = IDENTICO ao factory (no-op). CONSEQUENCIA: corvo sumir NAO e alpha. Ou confusao de cena (print 14:58 =
+  CREDITOS "Producser Grigorovich"; corvo video_crow.ogm = MENU, cena diferente), ou mesmo fator oculto de cor
+  no sprite 32x32. PAREI de cavar alpha (U2 matou por texto). Corvo foi OURO: forcou separar A(cor) de B(alpha).
+BECO (dado, nao impaciencia): tabela de TODAS hipoteses binarias (swizzle roda/nao) NAO explica factory-verde +
+  FIX-verde + NOBGR-verde + PROBE-RAW-P&B juntos. PROBE-RAW (=copy do texel) mostra P&B c/ croma ~neutra =>
+  implicaria NOBGR correto (cinza), mas NOBGR deu verde. CONTRADICAO interna. PROVA: fator runtime em shader-mode
+  (tradutor/.bgr/mapeamento) NAO capturavel por leitura/tabulacao. Continuar tabulando = achismo (aviso do usuario).
+  PIVO: sair do caminho onde o fator mora.
+2 SAIDAS: Path1 = 1 open p/ capturar .essl do FACTORY (inline tex2D().bgr, unica artefato nunca pega; pode revelar
+  se tradutor trata .bgr inline != .bgr em variavel = fator oculto). Sem rebuild, mas pode nao fechar.
+  Path2 (RECOMENDO) = liga switch que JA EXISTE no codigo (kGlesForceCpuYuv2Rgb): CPU converte YUV->RGB (BT.601
+  padrao, ja verificado por leitura no branch N2), shader vira COPY. ELIMINA o fator oculto (conversao sai do
+  tradutor/.bgr). = o "direto CPU/GPU sem traducao GL frágil" que o usuario sonha + a "build safe" que ele perguntou.
+  Reconstrucao so p/ linha C++; shader copy editavel runtime. Se verde sumir pós-rebuild => Dor B resolvida +
+  arquitetura do usuario. Se ainda errado => espaco minúsculo/deterministico (constantes range/offset no C++), sem caos.
+PROPOSTA EDICAO (Path2, NAO executei, AGUARDA OK): (1) repo xrTheora_Surface.cpp:224 false->true (DBG-CURE-B);
+  (2) repo res/gamedata/shaders/gl/yuv2rgb.ps -> copy; (3) runtime /sdcard/XRay/.../yuv2rgb.ps -> copy. Shader copy
+  = float4 t=tex2D(s_base,uv); SV_Target=float4(t.rgb,1.0). Sem dupla conversao (codigo DBG-CURE-A ja alertava).
+  Se autorizado: passo comandos exatos + build em 3 comandos colados (git add/commit -> push -> Actions -> baixa/instala).
+REGRAS: no tabular mais (achismo); no editar sem OK; no apagar gl/ nem factory backup (f3ad954b a salvo); no misturar
+  A/B (U2 provou indep); no prometer cura garantida (Path2 = elimina fator oculto + teste empirico limpo); 1 problema
+  por vez = usuario escolhe Path1 vs Path2 -> then executa. Clock dispositivo manda (7/dez).
+PROXIMA ACAO: usuario escolhe Path1 (1 open factory .essl) ou Path2 (autoriza 3 edicoes + rebuild). Se Path2, ensino
+  build 3 comandos. Se Path1, monto open factory + leitura .essl inline .bgr.
+
+## [2026-12-07] PASSO 1 Path2: edicoes preparadas no working tree (NAO commitadas) + mapeamento de branch pendente
+USUARIO escolheu Path2 (CPU-mode) e pediu "tudo ja p/ actions, nao sei git, vc faz, revisamos no final, 2 passos".
+ENTAO: passo1 = editar working tree + mostrar diff + mapear branch; passo2 (apos OK) = commit/push por ele.
+EDICAO 1 (repo CPP xrTheora_Surface.cpp): kGlesForceCpuYuv2Rgb false->true + com DBG-CURE-A->B. sed cirurgico
+  (2 substituicoes de string fixa) + rg confirma antes/depois. Forca C++ converter YUV->RGB (BT.601 padrao,
+  verificado leitura N2). Elimina camada tradutor/.bgr (fator oculto).
+EDICAO 2 (repo PS res/.../yuv2rgb.ps): factory-conversao -> copy (SV_Target=float4(t.rgb,1.0)). cat > inteiro.
+  Obrigatorio junto c/ ed1 (atomicidade): C++=true+shader-conversao=dupla conversao=lixo; C++=false+copy=YUV
+  como RGB=lixo. Matematica copy certa: color_rgba(R,G,B,255)->LE[B,G,R,255]->swizzle apply_theora (nao tocado,
+  ainda roda)->[R,G,B,255]->GL_RGBA->t.rgb=RGB, alpha=255 (corvo nao some). Sem tradutor/.bgr/ambiguidade.
+BACKUPS: $HOME/cureB_bak/{xrTheora_Surface.cpp,yuv2rgb.ps} (cp idempotente, FORA do repo, nao polui git).
+  Rollback: cp -a BAK/* repo. NAO commitado/pushei/nao toquei runtime /sdcard/XRay (evita intermediario ruim
+  shader-copy+C++-antigo antes do build).
+ITEM ABERTO (decide passo2): branch alvo do Actions. Local=android-port-glrender; screenshot GitHub=android-port.
+  Mapeamento (branch -a, @{u}, rg workflow branches:) diz se glrender tem upstream, qual branch o workflow
+  dispara, divergencia commits. Se commitar em glrender mas Actions builda android-port => build NAO pega.
+  Passo2 resolve: commit/push no branch que o Actions builda (ou ajusta workflow, menor risco). NAO resolvo escuro.
+POSO-BUILD: edicao3 runtime /sdcard/XRay/.../yuv2rgb.ps -> copy (mesmo texto ed2) SO se externo nao sobrescrito
+  pelo APK; garante C++=true+shader=copy ambos lugares, teste limpo. Abriu cor certa => Dor B resolvida. Ainda
+  errado => espaco minimo deterministico (constantes range/offset C++), sem caos tradutor.
+REGRAS: no commit/push sem OK + mapeamento branch; no tocar runtime antes do build; no add backups (add so 2
+  arquivos); atomicidade ed1+ed2 juntas; no prometer cura garantida (Path2=elimina fator oculto+teste empirico).
+  1 problema por vez = revisar diff + branch -> passo2 push -> build -> edicao3 -> teste. Clock dispositivo manda.
+PROXIMA ACAO: usuario cola output do bloco (mapeamento + diff). Eu leio o branch alvo + confirmo diff ok, e no
+  passo2 faco git add/commit/push no branch correto + explico Actions em linguagem simples. Aguarda OK do diff.
+
+## [2026-12-07] REVIEW do diff Path2: APROVADO no essencial + 2 achados (A benigno/escopo, B BLOQUEIA passo2)
+ACHADO A: sed sem ancora trocou linha 224 (Android, #if) E 226 (desktop, #else). 224 = o que importa p/ APK.
+  226 benigna: no Android nao compila (#else morto); no desktop k=true+copy tambem da RGB correto (GL_BGRA sem
+  swizzle -> t.rgb=RGB). Uniformiza cross-platform. RECOMENDO DEIXAR; ofereco reverter 226 (sed ancorado) se
+  usuario quiser diff so-Android. NAO bloqueia push, so escopo.
+ACHADO B (BLOQUEIA): head -30 do grep de workflows CORTOU o android-build.yml REAL + cibuild.yml (traversal
+  pos-limit). NAO sei ainda de qual branch o Actions builda. Local=android-port-glrender (upstream ok), GitHub
+  default=android-port. Push no branch errado => build NAO reflete => APK velho instalado achando novo = pior
+  achismo. MINI-BLOCO B (sed 1-30 android-build.yml real + cibuild + rg branches sem head/.bak) resolve em 30s,
+  sem abrir jogo/tabular. UNICO gap antes do passo2.
+CHECAGENS QUE PASSAM: linha 260 if(!b||k) com k=true => SEMPRE branch CPU-conversion (||true). Shader copy
+  valido (mesma estrutura factory, main menor). Atomicidade ed1+ed2 juntas ok. Confirmacao runtime pos-build:
+  log deve mostrar kGlesForceCpuYuv2Rgb=1 (=0 => APK velho, ed3 externo nao adianta C++).
+STATUS ?? (muda passo2): muitos .bak_* + MASTER_PLAN.md untracked. Passo2: git add SO 2 paths exatos (cpp+ps),
+  NUNCA add -A/. (polui commit c/ .bak/master plan, pode sujar build).
+PLANO PASSO2 (apos B + OK): add 2 arquivos -> commit "theora: force CPU YUV->RGB + yuv2rgb.ps copy (DBG-CURE-B)"
+  -> push origin <branch-alvo-B> -> explico Actions (link, verde/vermelho, demora NDK) -> usuario instala ->
+  checo log k=1 -> edicao3 runtime /sdcard/XRay/.../yuv2rgb.ps copy SO se externo nao sobrescrito pelo APK.
+NAO FEITO: no commit/push, no toquei runtime /sdcard/XRay. Backups $HOME/cureB_bak (fora repo). Rollback cp -a.
+REGRAS: no push sem B resolvido + OK; no add -A; atomicidade ed1+ed2; no prometer cura (Path2=elimina fator
+  oculto+teste empirico); 1 problema por vez = B (branch-alvo) + OK diff -> passo2. Clock dispositivo manda.
+PROXIMA ACAO: usuario cola mini-bloco B + OK do diff (deixa 226 ou reverte). Eu leio branch-alvo, faco add/
+  commit/push no branch certo + explico Actions.
+
+## [2026-12-07] B FECHADO por texto + passo2 dividido em 2a(commit local reversivel)/2b(push irreversivel)
+B (android-build.yml on.push.branches): lista android-port, android-port-glrender, dev. Local=android-port-
+  glrender com upstream origin/android-port-glrender, HEAD==remoto (d09526967). Logo push origin android-port-
+  glrender = fast-forward limpo, sem forca/divergencia/mudar branch/tocar workflow. Gap fechado por leitura.
+NOTA cibuild: branches-ignore dependabot/* => roda em qualquer branch incl glrender, mas e build WINDOWS
+  (msvc), irrelevante. Usuario vera 2 builds no Actions (Android + Windows); o que importa = Android.
+226 (Achado A): recomendo DEIXAR true (Android nao compila #else; desktop true+copy=RGB correto; uniformiza).
+  Reversao opcional sed ancorado linha 226 -> false, ANTES do passo2, se quiser diff so-Android.
+PASSO2 GRANULAR (usuario nao sabe git; separo reversivel do irreversivel): 2a = status(M M) -> add SO 2 paths
+  (nunca -A/.) -> diff --cached --name-only (so os 2) -> commit "theora: force CPU YUV->RGB + yuv2rgb.ps
+  pass-through (DBG-CURE-B)" -> log --oneline -2. Reversivel: reset --soft HEAD~1 / reset HEAD -- paths. 2b =
+  push origin android-port-glrender -> status -sb (sincronizado). 2b so apos meu OK no output do 2a.
+POSO-2b: Actions Android (NDK, demora; acompanhar em Legion4644/xray-16/actions branch glrender workflow
+  Android; verde=buildou, vermelho=traz log do step). Instala APK -> checo log kGlesForceCpuYuv2Rgb=1 (=0 =>
+  APK velho) -> edicao3 runtime /sdcard/XRay/.../yuv2rgb.ps copy SO se externo nao sobrescrito pelo APK (garante
+  C++=true+shader=copy ambos lugares). Abriu cor certa => Dor B resolvida. Ainda errado => espaco minimo
+  deterministico (constantes range/offset C++), sem caos tradutor.
+NAO FEITO: no commit/push/runtime. Backups $HOME/cureB_bak (fora repo). Rollback cp -a.
+REGRAS: no add -A; 2b so apos OK no 2a; atomicidade ed1+ed2; no prometer cura (Path2=elimina fator oculto +
+  teste empirico); 1 problema por vez = 2a -> confirmar -> 2b -> build -> edicao3 -> teste. Clock dispositivo manda.
+PROXIMA ACAO: usuario roda 226-opcional (se quiser) + 2a, cola output. Eu confirmo commit limpo (so 2 arquivos,
+  msg certa, hash novo), e libero 2b.
+
+## [2026-12-07] usuario insiste print 18:52/18:58 = POS-bloco (copy+k=1) => texel YUV no shader => corrente k=1=>RGB QUEBROU em um elo -> bloco de leitura decide obsoleto-vs-color_rgba (sem girar/sem tabular)
+DADO (acreditado): externo=copy (bloco corrigiu, md5 efa7f784) + k=1 (gate) + print P&B+croma laranja.
+CONFLITO: copy passa t.rgb cru; se k=1 entregasse RGB, copy = cor natural. Print = P&B+croma = texel YUV.
+  Logo texel YUV apesar de k=1 => corrente [k=1 => branch CPU => RGB no texel] QUEBROU em um elo.
+ELO FRACO NAO ABERTO: color_rgba (assumi 0xAARRGGBB sem ler). Swizzle so permuta R/G/B, NAO cria YUV; entao
+  mesmo color_rgba errado daria BGR-trocado (anel amarelo->ciano), NAO P&B+croma. P&B+croma EXIGE texel=YUV
+  => Caminho 2 efetivo no buffer => k efetivo 0 no buffer, CONTRADIZ log k=1. Reconciliacao possivel: print de
+  sessao ANTERIOR ao APK novo (k=0) ou pre-correcao do externo (factory+RGB). mtime externo vs 18:52 decide.
+BLOCO (leitura, sem nova abertura): stat mtime externo + md5 externo vs copy + log mtime + k ultima sessao.
+ARVORE: (1) externo=copy + mtime externo >18:52 => print obsoleto (factory+RGB ou sessao k=0 antiga); estado
+  atual copy+k=1; ABRIR DE NOVO (relogio>18:52), print; natural => Dor B RESOLVIDA. (2) externo=copy + mtime
+  externo <18:52 + k=1 sessao print => print REAL, copy+k=1 => texel YUV => corrente quebrou; PLANO B: leio
+  color_rgba (elo nunca aberto) + branch CPU do build por texto, ajusto, SEM sonda de cor. (3) externo=factory
+  => bloco nao corrigiu/sobrescrito; re-corrigo + cache + abrir.
+NAO DISCUTO TIMING (usuario disse agora, relogio 18:52 vs fala 18:58): mtime+k resolvem por numero, sem dedo.
+LICOA APLICADA: no girar em derivaao, no tabular; medir o elo fraco (color_rgba) ou confirmar obsoleto.
+GUARDAS: leitura pura; externo so tocado pelo bloco anterior (condicional k=1); backups $HOME/cureB_bak.
+REGRAS: no testar cor sem estado copy+k=1 confirmado; no abrir no escuro se caso 2 (leio color_rgba antes);
+  1 problema por vez = bloco decide obsoleto-vs-color_rgba -> (abrir de novo | leio color_rgba | re-corrige).
+  Clock dispositivo manda (7/dez). PROXIMA ACAO: usuario cola output do bloco.
+
+## [2026-12-07] caso 2 CONFIRMADO por numero (copy+k=1+print real) -> ambiguidade P&B+laranja = RGB-dessaturado vs YUV-cru -> teste por ASSINATURA DE BYTES (px0..px3), NAO por cor
+NUMERO: externo md5=efa7f784 (copy, corrigido 18:28); log mtime 18:53; k=1 na sessao; print 18:52 posterior
+  => print REAL copy+k=1. Corrente k=1=>RGB quebrou OU print=cor natural. Ambiguo.
+AMBIGUIDADE (nao resolvo por olho, licao x5): "P&B + manchas laranja" tem 2 leituras:
+  (1) cura OK: Prypiat eh naturalmente dessaturada (ceu nublado cinza, concreto, metal, rio escuro, veg
+      marrom); unico colorido = anomalia energia (laranja/amarelo) + simbolo radiacao (amarelo). P&B+laranja
+      = cor REAL; verde global do factory sumiu.
+  (2) cura falhou: texel ainda YUV cru; copy passa [V,U,Y] como [R,G,B] => luma domina (P&B) + croma vira
+      tingimento laranja artificial. Identico ao PROBE-RAW.
+  Os 2 padroes sao visualmente parecidos. NAO escolho por print.
+TESTE DETERMINISTICO POR TEXTO (px0..px3, sem sonda/sem abrir/sem cor): assinatura estrutural distingue:
+  Caminho2 (YUV): px0~px1 compartilham croma 420 => 2 bytes identicos (v,u) + 3o (Y) varia; px2~px3 mesmo
+    padrao c/ outros valores. Branch CPU (RGB): cada px convertido sozinho => 3 bytes variam LIVRES entre
+    px0..px3, sem repeticao de par. pre_upload e antes do swizzle; swizzle troca byte0<->byte2 mas NAO muda
+    a assinatura de repeticao (2 bytes iguais entre pares sobrevivem). Uso pre_upload (mais direto).
+BLOCO: grep DBG-VTX.*px0= + grep CPU:.*px0= (tail -3 cada) do log 18:53.
+ARVORE: px0~px1 2-bytes-iguais+3o-varia (e px2~px3) => Caminho2 efetivo => texel YUV => CURA FALHOU apesar
+  de k=1 => leio por texto POR QUE branch CPU nao deu RGB (elo color_rgba/condicao nunca abertos), ajusto,
+  SEM sonda de cor. Bytes livres => branch CPU rodou => texel RGB => print = cor natural Prypiat dessaturada
+  => DOR B RESOLVIDA => peco validacao do usuario (ground truth visual: "parecido c/ menu CoP no Winlator?").
+NAO TOQUEI alem de leitura. Backups $HOME/cureB_bak. Atomicidade ed1+ed2 ok (k=1 confirma ed1; ed2 no repo;
+  externo copy via bloco 18:28).
+REGRAS: no interpretar cor de print (licao); no declarar resolvido/falho por olho; 1 problema por vez =
+  assinatura de bytes -> (leio color_rgba se YUV | valido c/ usuario se RGB). Clock dispositivo manda.
+PROXIMA ACAO: usuario cola os 2 greps. Eu leio a repeticao de bytes e decido YUV-vs-RGB POR TEXTO.
+
+## [2026-12-07] ASSINATURA DE BYTES REFUTA YUV420 => texel RGB (branch CPU efetivo) => VERDE GLOBAL DO FACTORY MORTO POR NUMERO. Resta travar ordem R/B via color_rgba (grep, sem abrir)
+DADO (px0..px3 CPU line, pre-swizzle, LE): px0=[21,21,12], px1=[14,14,5], px2=[13,12,4], px3=[21,21,12].
+TESTE PAR 420 (YUV empacotado exige px0~px1 byte0==byte0 E byte1==byte1; px2~px3 idem): par0 21!=14 (b0),
+  21!=14 (b1) FALHA; par1 13!=21, 12!=21 FALHA. NENHUM par compartilha croma => cada px convertido sozinho
+  => BRANCH CPU (RGB) EFETIVO. center=[137,129,122] cinza-azulado; avgY=60 + px0..px3 escuros (4-21) =
+  padding preto borda. Consistente RGB cena dessaturada.
+VEREDITO POR NUMERO: texel = RGB. Caminho2 (YUV) MORTO no runtime. Copy passa t.rgb = RGB. VERDE GLOBAL do
+  factory (que exigia YUV no shader) ACABOU. Cura funcionou no nivel estrutural. NAO e mais PROBE-RAW/YUV-cru.
+PRINT 18:52 = cor natural dessaturada (ceu cinza-az, concreto, rio escuro, veg marrom, anel laranja/amarelo,
+  simbolo radiacao amarelo) OU R<->B trocados sutis (invisivel em cinza, visivel SO no anel: laranja->ciano).
+PROXIMO (travar R/B por texto, sem olho): grep color_rgba em _color.h + src. Se 0xAARRGGBB => LE[B,G,R,A] =>
+  swizzle(byte0<->2) => [R,G,B,A] => t.r=R,t.b=B CORRETOS => DOR B RESOLVIDA (print=cor natural). Se
+  0xAABBGGRR => LE[R,G,B,A] => swizzle => [B,G,R,A] => t.r=B,t.b=R TROCADOS => cura = 1 linha (remover swizzle
+  do apply_theora, feito p/ Caminho1 nao branch CPU, OU inverter t.r/t.b no copy). Trivial, deterministico.
+ATALHO cruzado: usuario sabe cor do anel no Winlator (laranja/amarelo = R/B certos; azul/ciano = trocados).
+  Mas grep color_rgba e o caminho deterministico (nao dependo de memoria visual). Regra: no over-claim por olho.
+NAO ABRI JOGO, NAO TOQUEI runtime. Backups $HOME/cureB_bak. ed1 (k=1) confirmada por log; ed2 (copy) no repo;
+  externo copy via bloco 18:28 (md5 efa7f784). 226=true (benigna). Atomicidade ed1+ed2 ok.
+REGRAS: no declarar resolvido sem cor_rgba travado (ou validacao anel); no abrir no escuro; 1 problema por vez
+  = color_rgba -> (resolvido | 1 linha swizzle/copy). Clock dispositivo manda (7/dez).
+PROXIMA ACAO: usuario cola grep color_rgba. Eu leio a ordem dos bytes e decido R/B por texto: correto => fecho
+  Dor B; trocado => proponho 1 linha (remover swizzle OU inverter no copy) + rebuild/edicao3.
+
+## [2026-12-07] grep cortou corpo de color_rgba -> confirmacao cruzada do centro (azul vs vermelho) pende p/ A -> sed 20-60 _color.h trava A vs B
+CORPO NAO VEIO (grep mostrou so assinatura linha 22). ULTIMO ELO = corpo de color_rgba.
+CONFIRMACAO CRUZADA POR NUMERO (centro=ff7a8189, bytes LE [137,129,122,255], swizzle -> [122,129,137,255],
+  shader SEMPRE ve t=(122,129,137)):
+  Hipotesis A (0xAARRGGBB, R=byte2): byte0=B=137,byte2=R=122 => apos swizzle t.r=122=R,t.b=137=B => B>R =>
+    AZUL-dominado => ceu nublado Prypiat CORRETO.
+  Hipotesis B (0xAABBGGRR, R=byte0): byte0=R=137,byte2=B=122 => apos swizzle t.r=122=B,t.b=137=R => R>B =>
+    VERMELHO-dominado => ceu avermelhado ERRADO.
+  Centro e ceu (nuvens) = azul/cinza, NAO vermelho => pende p/ A. Mas NAO declaro por isso; corpo trava.
+BLOCO: sed -n '20,60p' _color.h. Procura linha color_rgba: (a<<24)|(r<<16)|(g<<8)|b = A (0xAARRGGBB);
+  (a<<24)|(b<<16)|(g<<8)|r = B (0xAABBGGRR).
+ARVORE: A => swizzle NECESSARIO ([B,G,R]->[R,G,B]), copy CORRETO, cadeia certa, print 18:52 = cor natural
+  dessaturada, DOR B RESOLVIDA -> peco validacao anel (laranja/amarelo = certo). B => swizzle PREJUDICIAL
+  ([R,G,B]->[B,G,R]), R<->B trocados. Curta SEM rebuild: inverter copy SV_Target=float4(t.b,t.g,t.r,1.0)
+  (so ed3 externo). Limpa COM rebuild: remover swizzle do apply_theora (feito p/ Caminho1, redundante p/
+  branch CPU). Em AMBOS, verde global MORTO por numero (par 420 refutado).
+NAO TOQUEI alem de leitura. Backups $HOME/cureB_bak. ed1 k=1 (log), ed2 copy (repo), externo copy (md5 efa7f784,
+  bloco 18:28). 226=true (benigna). Atomicidade ed1+ed2 ok.
+REGRAS: no declarar resolvido sem corpo (ou validacao anel se A); no abrir no escuro; 1 problema por vez =
+  corpo -> (A: fecho Dor B | B: copy-invertido sem rebuild vs remover-swizzle rebuild). Clock dispositivo manda.
+PROXIMA ACAO: usuario cola sed 20-60. Eu leio a linha do color_rgba, decido A vs B POR TEXTO, e fecho (A) ou
+  proponho a 1 linha (B).
