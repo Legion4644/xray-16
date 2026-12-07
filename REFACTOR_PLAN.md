@@ -13,6 +13,7 @@ formato YUV/ARGB/RGB/Alpha do render GL. Só nas animações.
 - [ ] B2: Centralizar mapeamento de formato de textura; resolver bug das animações pretas.
 - [ ] B3: Upload direto de .astc.ktx (conversão .dds->.astc.ktx só offline, nunca em runtime).
 - [ ] B4: LauncherActivity nativa (config + barra de preparo + botão PLAY + config.json).
+  - [x] B4 Fase 1: esqueleto do Launcher (LauncherActivity + activity_launcher.xml, título "XRay Android Port", botão JOGAR inicia XRayActivity, botão Configurações placeholder; intent-filter LAUNCHER movido para LauncherActivity).
 - [ ] B5: Remover lixo de código PC que não serve ao mobile.
 
 ## Regras obrigatórias
