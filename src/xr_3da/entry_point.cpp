@@ -3,6 +3,7 @@
 #include "xrEngine/x_ray.h"
 #include "xrGame/xrGame.h"
 #include "Include/xrRender/xrRender.h"
+#include "android_gles_renderer.h"
 
 #if !defined(XR_PLATFORM_WINDOWS)
 #include <unistd.h>
@@ -32,6 +33,8 @@ std::array<RendererModule*, 2> s_render_modules =
 {
 #ifdef XR_PLATFORM_WINDOWS
     xray::render::render_r4::GetRendererModule(),
+#elif defined(XR_PLATFORM_ANDROID)
+    xray::render::android_gles::GetRendererModule(),
 #else
     xray::render::render_gl::GetRendererModule(),
 #endif

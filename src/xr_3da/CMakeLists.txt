@@ -13,6 +13,7 @@ if (ANDROID)
     target_sources(xr_3da PRIVATE
         android_bootstrap.cpp
         android_bootstrap.h
+        android_gles_renderer.cpp
     )
 endif()
 
@@ -44,7 +45,7 @@ target_link_libraries(xr_3da
     xrCore
     xrAPI
     xrEngine
-    xrRender_GL
+    $<$<NOT:$<BOOL:${ANDROID}>>:xrRender_GL>
     xrGame
     $<$<BOOL:${ANDROID}>:SDL2::SDL2>
     $<$<BOOL:${ANDROID}>:log>
