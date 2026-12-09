@@ -56,6 +56,10 @@ target_link_libraries(xr_3da
     $<$<BOOL:${ANDROID}>:z>
 )
 
+if (ANDROID)
+    target_compile_definitions(xr_3da PRIVATE XR_ANDROID_GLRENDER)
+endif()
+
 
 
 if (NOT ANDROID)
