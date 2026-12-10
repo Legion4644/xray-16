@@ -88,6 +88,7 @@ namespace
 bool g_gles_has_etc2 = false;
 bool g_gles_has_astc_4x4 = false;
 bool g_gles_has_astc_4x4_srgb = false;
+bool g_gles_has_s3tc = false;
 
 static void DrGLErrorLocal() { while (glGetError() != GL_NO_ERROR) {} }
 
@@ -362,9 +363,10 @@ static void AndroidRunCompressedTextureProbeOnce()
     g_gles_has_etc2 = (etc2_rgb == 1 && etc2_rgba == 1);
     g_gles_has_astc_4x4 = (astc_4x4 == 1);
     g_gles_has_astc_4x4_srgb = (astc_4x4_srgb == 1);
+    g_gles_has_s3tc = (dxt1_rgb == 1 && dxt1_rgba == 1 && dxt3_rgba == 1 && dxt5_rgba == 1);
 
-    Msg("* GLES_CAPS: etc2=%d astc_4x4=%d astc_4x4_srgb=%d",
-        g_gles_has_etc2, g_gles_has_astc_4x4, g_gles_has_astc_4x4_srgb);
+    Msg("* GLES_CAPS: etc2=%d astc_4x4=%d astc_4x4_srgb=%d s3tc=%d",
+        g_gles_has_etc2, g_gles_has_astc_4x4, g_gles_has_astc_4x4_srgb, g_gles_has_s3tc);
 
     Msg("* GL-COMPRESSED-REAL-PROBE: done");
 }

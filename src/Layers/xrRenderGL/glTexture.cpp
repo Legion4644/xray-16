@@ -27,6 +27,17 @@
 
 namespace xray::render::RENDER_NAMESPACE
 {
+// Helper to detect DXT/BC compressed formats by gli format ID
+// These IDs are from gli's internal format enum (gli::format)
+static bool IsDxtFormat(gli::format fmt)
+{
+    const int id = static_cast<int>(fmt);
+    // gli format IDs for DXT/BC formats (approximate, based on common gli versions)
+    // DXT1/BC1: 38-39, DXT3/BC2: 40-41, DXT5/BC3: 42-43
+    // Also check for SRGB variants
+    return (id >= 38 && id <= 43);
+}
+
 void fix_texture_name(pstr fn)
 {
     pstr _ext = strext(fn);
@@ -1368,7 +1379,34 @@ GLuint CRender::texture_load(pcstr fRName, u32& ret_msize, GLenum& ret_desc, u32
     size_t dxt_expanded_size = 0;
 
 #if defined(XR_PLATFORM_GLES)
-    if (gli::is_compressed(texture.format()))
+    const gli::format tex_fmt = texture.format();
+    const bool is_compressed = gli::is_compressed(tex_fmt);
+    const int fmt_id = static_cast<int>(tex_fmt);
+    const bool is_dxt = IsDxtFormat(tex_fmt);
+
+    // Log compressed texture format for diagnostics
+    static bool s_logged_fmt_diag = false;
+    if (is_compressed && !s_logged_fmt_diag)
+    {
+        Msg("* GLES-TEX-FMT: compressed texture fmt_id=%d is_dxt=%d s3tc_supported=%d", fmt_id, is_dxt ? 1 : 0,
+#ifdef __ANDROID__
+            g_gles_has_s3tc ? 1 : 0
+#else
+            1
+#endif
+        );
+        s_logged_fmt_diag = true;
+    }
+
+    // On Android GLES, force DXT->RGBA8 conversion if S3TC not supported
+    // This prevents GL_INVALID_ENUM (0x500) when uploading unsupported DXT formats
+    const bool force_dxt_conversion = is_dxt
+#ifdef __ANDROID__
+        && !g_gles_has_s3tc
+#endif
+        ;
+
+    if (is_compressed || force_dxt_conversion)
     {
         gli::texture converted;
         if (texture.target() == gli::TARGET_2D)
@@ -1459,7 +1497,14 @@ GLuint CRender::texture_load(pcstr fRName, u32& ret_msize, GLenum& ret_desc, u32
             static bool s_logged_dxt_fallback = false;
             if (!s_logged_dxt_fallback)
             {
-                Msg("! GLES: converting compressed texture to RGBA8: %s", fn);
+                Msg("! GLES: converting compressed texture to RGBA8 (forced=%d, s3tc_supported=%d): %s",
+                    force_dxt_conversion ? 1 : 0,
+#ifdef __ANDROID__
+                    g_gles_has_s3tc ? 1 : 0
+#else
+                    1
+#endif
+                    , fn);
                 s_logged_dxt_fallback = true;
             }
 
@@ -1711,15 +1756,32 @@ GLuint CRender::texture_load(pcstr fRName, u32& ret_msize, GLenum& ret_desc, u32
                 {
                     if (gli::is_compressed(texture.format()))
                     {
+                        const GLenum internal_fmt = format.Internal;
                         glCompressedTexSubImage2D(sub_target, static_cast<GLint>(level),
                                     0, 0, tex_level_extent.x, tex_level_extent.y,
-                                    format.Internal, static_cast<GLsizei>(texture.size(level)),
+                                    internal_fmt, static_cast<GLsizei>(texture.size(level)),
                                     texture.data(layer, face, level));
                         err = glGetError();
                         if (err != GL_NO_ERROR)
                         {
                             VERIFY(err == GL_NO_ERROR);
-                            Msg("! OpenGL: 0x%x: Invalid 2D compressed subtexture: '%s'", err, fn);
+                            Msg("! OpenGL: 0x%x: Invalid 2D compressed subtexture: '%s' internal=0x%X level=%zu size=%zu s3tc_supported=%d",
+                                err, fn, static_cast<unsigned int>(internal_fmt), level, texture.size(level),
+#ifdef __ANDROID__
+                                g_gles_has_s3tc ? 1 : 0
+#else
+                                1
+#endif
+                            );
+                            // If GL_INVALID_ENUM and S3TC not supported, this is expected - texture should have been converted
+                            if (err == GL_INVALID_ENUM
+#ifdef __ANDROID__
+                                && !g_gles_has_s3tc
+#endif
+                                )
+                            {
+                                Msg("! DXT_UPLOAD_FAILED: Device lacks S3TC support, texture should have been converted to RGBA8. This indicates a conversion logic gap for format 0x%X.", static_cast<unsigned int>(internal_fmt));
+                            }
                         }
                     }
                     else
@@ -1743,15 +1805,31 @@ GLuint CRender::texture_load(pcstr fRName, u32& ret_msize, GLenum& ret_desc, u32
                 {
                     if (gli::is_compressed(texture.format()))
                     {
+                        const GLenum internal_fmt = format.Internal;
                         glCompressedTexSubImage3D(target, static_cast<GLint>(level),
                                     0, 0, 0, tex_level_extent.x, tex_level_extent.y, tex_level_extent.z,
-                                    format.Internal, static_cast<GLsizei>(texture.size(level)),
+                                    internal_fmt, static_cast<GLsizei>(texture.size(level)),
                                     texture.data(layer, face, level));
                         err = glGetError();
                         if (err != GL_NO_ERROR)
                         {
                             VERIFY(err == GL_NO_ERROR);
-                            Msg("! OpenGL: 0x%x: Invalid compressed 3D subtexture: '%s'", err, fn);
+                            Msg("! OpenGL: 0x%x: Invalid compressed 3D subtexture: '%s' internal=0x%X level=%zu size=%zu s3tc_supported=%d",
+                                err, fn, static_cast<unsigned int>(internal_fmt), level, texture.size(level),
+#ifdef __ANDROID__
+                                g_gles_has_s3tc ? 1 : 0
+#else
+                                1
+#endif
+                            );
+                            if (err == GL_INVALID_ENUM
+#ifdef __ANDROID__
+                                && !g_gles_has_s3tc
+#endif
+                                )
+                            {
+                                Msg("! DXT_UPLOAD_FAILED: Device lacks S3TC support, texture should have been converted to RGBA8. This indicates a conversion logic gap for format 0x%X.", static_cast<unsigned int>(internal_fmt));
+                            }
                         }
                     }
                     else
