@@ -1,5 +1,8 @@
 #include "stdafx.h"
 
+// Temporary diagnostics for GL menu rendering
+#define GL_MENU_DIAG 1
+
 namespace xray::render::RENDER_NAMESPACE
 {
 void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, const ref_rt& _zb)
@@ -10,6 +13,15 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
     GLenum buffers[3] = {GL_NONE, GL_NONE, GL_NONE};
 
     cmd_list.set_FB(HW.pFB);
+
+#if GL_MENU_DIAG
+    GLint fbo_before = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_before);
+    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,rt,zb) ENTRY: req_w=%u req_h=%u color0=%s color1=%s color2=%s depth=%s FBO_before=%u",
+        dwWidth[cmd_list.context_id], dwHeight[cmd_list.context_id],
+        _1 ? "valid" : "NULL", _2 ? "valid" : "NULL", _3 ? "valid" : "NULL",
+        _zb ? "valid" : "NULL", fbo_before);
+#endif
 
     if (_1)
     {
@@ -96,6 +108,13 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
     VERIFY(status == GL_FRAMEBUFFER_COMPLETE);
 #endif
     CHK_GL(glDrawBuffers(3, buffers));
+
+#if GL_MENU_DIAG
+    GLint fbo_after = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_after);
+    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,rt,zb) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
+        fbo_after, status, GL_FRAMEBUFFER_COMPLETE);
+#endif
 }
 
 void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& _2, const ref_rt& _zb)
@@ -106,6 +125,14 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
     GLenum buffers[3] = {GL_NONE, GL_NONE, GL_NONE};
 
     cmd_list.set_FB(HW.pFB);
+
+#if GL_MENU_DIAG
+    GLint fbo_before = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_before);
+    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,zb) ENTRY: req_w=%u req_h=%u color0=%s color1=%s depth=%s FBO_before=%u",
+        dwWidth[cmd_list.context_id], dwHeight[cmd_list.context_id],
+        _1 ? "valid" : "NULL", _2 ? "valid" : "NULL", _zb ? "valid" : "NULL", fbo_before);
+#endif
 
     if (_1)
     {
@@ -171,6 +198,13 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
     VERIFY(status == GL_FRAMEBUFFER_COMPLETE);
 #endif
     CHK_GL(glDrawBuffers(2, buffers));
+
+#if GL_MENU_DIAG
+    GLint fbo_after = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_after);
+    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,zb) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
+        fbo_after, status, GL_FRAMEBUFFER_COMPLETE);
+#endif
 }
 
 void CRenderTarget::u_setrt(CBackend& cmd_list, u32 W, u32 H, GLuint _1, GLuint _2, GLuint _3, GLuint zb)
@@ -189,6 +223,13 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, u32 W, u32 H, GLuint _1, GLuint 
 
     cmd_list.set_FB(HW.pFB);
 
+#if GL_MENU_DIAG
+    GLint fbo_before = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_before);
+    Msg("[GL_MENU_DIAG] u_setrt(W,H,GLuints) ENTRY: W=%u H=%u RT0=%u RT1=%u RT2=%u ZB=%u FBO_before=%u",
+        W, H, _1, _2, _3, zb, fbo_before);
+#endif
+
     cmd_list.set_RT(_1, 0);
     cmd_list.set_RT(_2, 1);
     cmd_list.set_RT(_3, 2);
@@ -201,5 +242,12 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, u32 W, u32 H, GLuint _1, GLuint 
     VERIFY(status == GL_FRAMEBUFFER_COMPLETE);
 #endif
     CHK_GL(glDrawBuffers(3, buffers));
+
+#if GL_MENU_DIAG
+    GLint fbo_after = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_after);
+    Msg("[GL_MENU_DIAG] u_setrt(W,H,GLuints) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
+        fbo_after, status, GL_FRAMEBUFFER_COMPLETE);
+#endif
 }
 } // namespace xray::render::RENDER_NAMESPACE
