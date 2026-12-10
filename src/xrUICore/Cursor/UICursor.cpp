@@ -6,6 +6,10 @@
 #include "Buttons/UIBtnHint.h"
 #include "xrEngine/xr_input.h"
 
+#ifdef __ANDROID__
+#include <glad/gl.h>
+#endif
+
 void CUICursor::InitInternal()
 {
     m_static = xr_new<CUIStatic>("ui_ani_cursor");
@@ -85,6 +89,10 @@ void CUICursor::OnRender()
     m_static->SetWndPos(vPos);
     m_static->Update();
     m_static->Draw();
+#ifdef __ANDROID__
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+#endif
 }
 
 void CUICursor::SetUICursorPosition(Fvector2 pos)
