@@ -88,7 +88,6 @@ bool g_gles_has_etc2 = false;
 bool g_gles_has_astc_4x4 = false;
 bool g_gles_has_astc_4x4_srgb = false;
 bool g_gles_has_s3tc = false;
-#endif
 
 namespace
 {
