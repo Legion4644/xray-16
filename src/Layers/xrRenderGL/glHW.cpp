@@ -83,13 +83,15 @@ void CHW::OnAppDeactivate()
 #include <gli/gli.hpp>
 #include <gli/gl.hpp>
 
-#if defined(__ANDROID__) && defined(XR_PLATFORM_GLES)
+// Define globals in xray::render::RENDER_NAMESPACE to match extern in glHW.h
 bool g_gles_has_etc2 = false;
 bool g_gles_has_astc_4x4 = false;
 bool g_gles_has_astc_4x4_srgb = false;
 bool g_gles_has_s3tc = false;
 #endif
 
+namespace
+{
 static void DrGLErrorLocal() { while (glGetError() != GL_NO_ERROR) {} }
 
 static GLuint CompileShaderLocal(GLenum type, const char* src)
