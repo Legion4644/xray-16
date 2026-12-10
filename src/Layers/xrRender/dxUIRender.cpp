@@ -39,6 +39,17 @@ void dxUIRender::SetAlphaRef(int aref)
     // CHK_DX(HW.pDevice->SetRenderState(D3DRS_ALPHAREF,aref));
     RCache.set_AlphaRef(aref);
 }
+
+void dxUIRender::ResetTextureStage(u32 stage)
+{
+    if (stage >= CTexture::mtMaxPixelShaderTextures)
+        return;
+
+#ifdef USE_OGL
+    CHK_GL(glActiveTexture(GL_TEXTURE0 + stage));
+    CHK_GL(glBindTexture(GL_TEXTURE_2D, 0));
+#endif
+}
 /*
 void dxUIRender::StartTriList(u32 iMaxVerts)
 {
