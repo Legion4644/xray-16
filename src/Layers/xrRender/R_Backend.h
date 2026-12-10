@@ -362,6 +362,8 @@ public:
     void set_Textures(STextureList* T);
     void set_Textures(ref_texture_list& T) { set_Textures(&*T); }
 
+    void set_Texture(u32 stage, CTexture* T);
+
     IC void set_Matrices(SMatrixList* M);
     IC void set_Matrices(ref_matrix_list& M) { set_Matrices(&*M); }
 

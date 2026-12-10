@@ -483,6 +483,30 @@ void CBackend::set_Textures(STextureList* textures_list) {}
 
 #endif // DEDICATED SERVER
 
+void CBackend::set_Texture(u32 stage, CTexture* T)
+{
+    if (stage >= CTexture::mtMaxPixelShaderTextures)
+        return;
+
+#ifdef USE_OGL
+    CHK_GL(glActiveTexture(GL_TEXTURE0 + stage));
+    if (T)
+    {
+        CHK_GL(glBindTexture(GL_TEXTURE_2D, T->surface_get()));
+    }
+    else
+    {
+        CHK_GL(glBindTexture(GL_TEXTURE_2D, 0));
+    }
+#elif defined(USE_DX11)
+    // TODO: DX11 implementation
+    ID3DShaderResourceView* pRes = T ? T->get_SRView() : nullptr;
+    HW.pContext->PSSetShaderResources(stage, 1, &pRes);
+#else
+    // TODO: DX9 implementation
+#endif
+}
+
 void CBackend::SetupStates()
 {
     set_CullMode(CULL_CCW);

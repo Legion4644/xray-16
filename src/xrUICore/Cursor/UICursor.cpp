@@ -6,9 +6,7 @@
 #include "Buttons/UIBtnHint.h"
 #include "xrEngine/xr_input.h"
 
-#ifdef __ANDROID__
-#include <glad/gl.h>
-#endif
+#include "Layers/xrRender/R_Backend.h"
 
 void CUICursor::InitInternal()
 {
@@ -90,8 +88,7 @@ void CUICursor::OnRender()
     m_static->Update();
     m_static->Draw();
 #ifdef __ANDROID__
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    RCache.set_Texture(0, nullptr);
 #endif
 }
 
