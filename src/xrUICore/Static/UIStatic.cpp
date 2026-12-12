@@ -59,6 +59,13 @@ bool CUIStatic::InitTextureEx(pcstr texture, pcstr shader, bool /*fatal = true*/
 {
     LPCSTR res_shname = GEnv.UIRender->UpdateShaderName(texture, shader);
     bool result = CUITextureMaster::InitTexture(texture, &m_UIStaticItem, res_shname);
+    static int s_vtx_itex = 0; // DBG-VTX-BUILD
+    if (s_vtx_itex < 20 && texture && strstr(texture, "video"))
+    {
+        ++s_vtx_itex;
+        Msg("[DBG-VTX] CUIStatic.InitTextureEx tex=%s shader=%s res=%s result=%d",
+            texture, shader ? shader : "", res_shname ? res_shname : "", result ? 1 : 0);
+    }
 
     Fvector2 p = GetWndPos();
     m_UIStaticItem.SetPos(p.x, p.y);

@@ -75,11 +75,19 @@ void CUIDialogWnd::ShowOrHideDialog(bool bDoHideIndicators)
 void CUIDialogWnd::ShowDialog(bool bDoHideIndicators)
 {
     if (!IsShown())
+    {
+        shared_str name = WindowName();
+        Msg("[SWITCH_OPEN] frame=%u dialog=%s", Device.dwFrame, name.c_str());
         CurrentDialogHolder()->StartDialog(this, bDoHideIndicators);
+    }
 }
 
 void CUIDialogWnd::HideDialog()
 {
     if (GetHolder() && IsShown())
+    {
+        shared_str name = WindowName();
+        Msg("[SWITCH_CLOSE] frame=%u dialog=%s", Device.dwFrame, name.c_str());
         GetHolder()->StopDialog(this);
+    }
 }

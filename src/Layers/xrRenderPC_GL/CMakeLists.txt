@@ -352,6 +352,8 @@ target_sources(xrRender_GL PRIVATE
     ../xrRenderGL/glSH_RT.cpp
     ../xrRenderGL/glSH_Texture.cpp
     ../xrRenderGL/glState.cpp
+    ../xrRenderGL/glLightDiag.cpp
+    ../xrRenderGL/glLightDiag.cpp
     ../xrRenderGL/glState.h
     ../xrRenderGL/glStateUtils.cpp
     ../xrRenderGL/glStateUtils.h
@@ -436,4 +438,13 @@ if (BUILD_SHARED_LIBS)
     install(TARGETS xrRender_GL LIBRARY
         DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     )
+endif()
+
+# ============================================================
+# [TEMPORARIO - BUILD 314 DE MEDICAO] option ON para este build.
+# VOLTAR PARA OFF ANTES DA VERSAO FINAL (pendencia bloqueante no master plan).
+# ============================================================
+option(XRAY_PIXELREAD_DEBUG "Pixel-read diagnostic (debug-only, ausente em release)" ON)
+if(XRAY_PIXELREAD_DEBUG)
+    target_compile_definitions(xrRender_GL PRIVATE XRAY_PIXELREAD_DEBUG)
 endif()

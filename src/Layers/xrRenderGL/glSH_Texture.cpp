@@ -1,7 +1,9 @@
 #include "stdafx.h"
+#include "../../xrEngine/xrMenuDebug.h"
 #pragma hdrstop
 
 #include "../xrRender/ResourceManager.h"
+#include "xrCore/xrMemory.h"
 
 #ifdef XR_PLATFORM_WINDOWS // TODO
 #include "xrEngine/tntQAVI.h"
@@ -85,41 +87,194 @@ void CTexture::apply_load(CBackend& cmd_list, u32 dwStage)
 
 void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
 {
-    CHK_GL(glActiveTexture(GL_TEXTURE0 + dwStage));
-    CHK_GL(glBindTexture(desc, pSurface));
-
-    if (pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual))
-    {
-        u32* pBits;
-        u32 _w = pTheora->Width(true);
-        u32 _h = pTheora->Height(true);
-
-#ifdef XR_PLATFORM_WEB
-        xr_vector<u32> frame(_w * _h);
-        int framePos = 0;
-        pTheora->DecompressFrame(frame.data(), 0, framePos);
-        for (u32& texel : frame) // BGRA -> RGBA
-            texel = (texel & 0xff00ff00u) | ((texel & 0x00ff0000u) >> 16) | ((texel & 0x000000ffu) << 16);
-        CHK_GL(glTexSubImage2D(desc, 0, 0, 0, _w, _h, GL_RGBA, GL_UNSIGNED_BYTE, frame.data()));
-        UNUSED(pBits);
+    if (!pTheora || !pSurface)
         return;
+
+    if (!pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual))
+        return;
+
+    const u32 w = pTheora->Width(true);
+    const u32 h = pTheora->Height(true);
+    if (!w || !h)
+        return;
+
+    static xr_vector<u32> frame;
+    frame.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+
+    int pos = 0;
+    pTheora->DecompressFrame(frame.data(), 0, pos);
+
+    static int s_vtx_upload = 0; // DBG-VTX-BUILD
+    const u32 vtx_n = (u32)frame.size();
+    const u32 vtx_top = (w > 16 && h > 8) ? (8 * w + w / 2) : 0;
+    const u32 vtx_center = (w && h) ? ((h / 2) * w + w / 2) : 0;
+    const u32 vtx_bottom = (w && h) ? ((h - 1) * w + w / 2) : 0;
+    const u32 vtx_px0 = vtx_n ? frame[0] : 0;
+    const u32 vtx_ptop = (vtx_n && vtx_top < vtx_n) ? frame[vtx_top] : 0;
+    const u32 vtx_pcenter = (vtx_n && vtx_center < vtx_n) ? frame[vtx_center] : 0;
+    const u32 vtx_pbottom = (vtx_n && vtx_bottom < vtx_n) ? frame[vtx_bottom] : 0;
+    if (s_vtx_upload < 5)
+    {
+        ++s_vtx_upload;
+        Msg("[DBG-VTX] apply_theora pre_upload w=%u h=%u n=%u px0=%08x top=%08x center=%08x bottom=%08x",
+            w, h, vtx_n, (unsigned)vtx_px0, (unsigned)vtx_ptop, (unsigned)vtx_pcenter, (unsigned)vtx_pbottom);
+    }
+
+    const bool video_diag = strstr(Core.Params, "-video_diag") != nullptr;
+
+#if defined(__ANDROID__)
+    // Android GLES upload uses GL_RGBA. CPU path produces BGRA (color_rgba = ARGB in memory = BGRA bytes).
+    // Convert BGRA to RGBA with exactly one R<->B swap.
+    for (size_t idx = 0; idx < frame.size(); ++idx)
+    {
+        u32 px = frame[idx];
+        px = (px & 0xff00ff00u) | ((px & 0x00ff0000u) >> 16) | ((px & 0x000000ffu) << 16);
+        frame[idx] = px;
+    }
+    const GLenum format = GL_RGBA;
+#else
+    // Desktop GL uses GL_BGRA, matches CPU BGRA byte order.
+    const GLenum format = GL_BGRA;
 #endif
 
-        // Clear and map buffer for writing
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pBuffer);
-        CHK_GL(glBufferData(GL_PIXEL_UNPACK_BUFFER, _w * _h * 4, nullptr, GL_STREAM_DRAW)); // Invalidate buffer
-        CHK_GL(pBits = (u32*)glMapBuffer(GL_PIXEL_UNPACK_BUFFER, GL_WRITE_ONLY));
+    glBindTexture(desc, pSurface);
 
-        // Write to the buffer and copy it to the texture
-        int _pos = 0;
-        pTheora->DecompressFrame(pBits, 0, _pos);
-        CHK_GL(glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER));
-        CHK_GL(glTexSubImage2D(desc, 0, 0, 0, _w, _h, GL_BGRA, GL_UNSIGNED_BYTE, nullptr));
+    static u32 s_upload_count = 0;
+    ++s_upload_count;
 
-        // Unmap the buffer to restore normal texture functionality
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    const bool log_this_frame = (s_upload_count <= 5) || (s_upload_count % 30 == 0);
+
+    while (glGetError() != GL_NO_ERROR) {}
+
+    const GLenum err_before = glGetError();
+
+    CHK_GL(glTexSubImage2D(
+        desc, 0, 0, 0,
+        static_cast<GLsizei>(w), static_cast<GLsizei>(h),
+        format, GL_UNSIGNED_BYTE, frame.data()));
+
+    const GLenum err_after = glGetError();
+
+    const u32 tm_play = (m_play_time != 0xFFFFFFFF) ? m_play_time : Device.dwTimeContinual;
+
+    TheoraTelemetry telemetry;
+    pTheora->GetTelemetry(telemetry);
+
+    if (log_this_frame)
+    {
+        Msg("[VIDEODIAG] Theora upload #%u: tm_play=%u, d_frame=%u, granulepos=%lld, glErr_before=0x%x, glErr_after=0x%x",
+            s_upload_count, tm_play, telemetry.d_frame, telemetry.granulepos, err_before, err_after);
     }
-};
+
+    if (!frame.empty())
+    {
+        const size_t center_idx = (static_cast<size_t>(h) / 2) * static_cast<size_t>(w) + (static_cast<size_t>(w) / 2);
+        const u32 cpu_center_px = (center_idx < frame.size()) ? frame[center_idx] : 0;
+        const u32 cpu_px0 = frame[0];
+        const u32 cpu_px1 = (frame.size() > 1) ? frame[1] : 0;
+        const u32 cpu_px2 = (frame.size() > 2) ? frame[2] : 0;
+        const u32 cpu_px3 = (frame.size() > 3) ? frame[3] : 0;
+
+        if (telemetry.y_ptr)
+        {
+            u64 sumY = 0;
+            u32 countY = 0;
+            const ptrdiff_t strideY = telemetry.y_stride;
+            for (u32 yy = 0; yy < telemetry.height; yy += 8)
+            {
+                const u8* row = telemetry.y_ptr + strideY * static_cast<ptrdiff_t>(yy);
+                for (u32 xx = 0; xx < telemetry.width; xx += 8)
+                {
+                    sumY += row[xx];
+                    ++countY;
+                }
+            }
+            const u32 avgY = countY ? static_cast<u32>(sumY / countY) : 0;
+            if (log_this_frame)
+            {
+                Msg("[VIDEODIAG]   CPU: avgY=%u (black=16, zero=0), y_stride=%td, uv_stride=%td, y_ptr=%p, u_ptr=%p, v_ptr=%p, px0=%08x px1=%08x px2=%08x px3=%08x, center=%08x",
+                    avgY, telemetry.y_stride, telemetry.uv_stride, telemetry.y_ptr, telemetry.u_ptr, telemetry.v_ptr, cpu_px0, cpu_px1, cpu_px2, cpu_px3, cpu_center_px);
+            }
+
+            GLuint prev_draw_fbo = 0, prev_read_fbo = 0, prev_tex = 0;
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, reinterpret_cast<GLint*>(&prev_draw_fbo));
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, reinterpret_cast<GLint*>(&prev_read_fbo));
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, reinterpret_cast<GLint*>(&prev_tex));
+            GLint prev_active_texture = 0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_texture);
+
+            GLuint fbo = 0;
+            glGenFramebuffers(1, &fbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, desc, pSurface, 0);
+
+            u8 readback[4] = {0};
+            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+            {
+                // DBG-P2: 5 pontos textura GPU vs CPU + swizzle/min/mag/formato. Gated OFF.
+                static int s_p2=0;
+                if (MenuDebug::enabled() && s_p2<3) {
+                    s_p2++;
+                    GLint swz[4]={0,0,0,0}; GLint mnf=0, mgf=0;
+                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swz);
+                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &mnf);
+                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mgf);
+                    Msg("[DBG-P2] up=%d swizzle=(%d,%d,%d,%d) min=%d mag=%d fmt=%d",
+                        s_p2, swz[0],swz[1],swz[2],swz[3], mnf, mgf, (GLint)format);
+                    const GLsizei pts[5][2]={{0,0},{(GLsizei)w-1,0},{0,(GLsizei)h-1},{(GLsizei)w-1,(GLsizei)h-1},{(GLsizei)(w/2),(GLsizei)(h/2)}};
+                    for (int k=0;k<5;k++){
+                        u8 rb[4]={0,0,0,0};
+                        glReadPixels(pts[k][0],pts[k][1],1,1,format,GL_UNSIGNED_BYTE,rb);
+                        u32 cp=frame[pts[k][1]*w+pts[k][0]];
+                        Msg("[DBG-P2] pt=(%d,%d) GPU=(%d,%d,%d,%d) CPU=(%d,%d,%d,%d)",
+                            pts[k][0],pts[k][1], rb[0],rb[1],rb[2],rb[3],
+                            cp&0xff,(cp>>8)&0xff,(cp>>16)&0xff,(cp>>24)&0xff);
+                    }
+                }
+
+            }
+
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, prev_read_fbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev_draw_fbo);
+            glBindTexture(GL_TEXTURE_2D, prev_tex);
+            glActiveTexture(static_cast<GLenum>(prev_active_texture));
+            glDeleteFramebuffers(1, &fbo);
+
+            // Pack readback to match CPU format (ARGB in memory = 0xAARRGGBB)
+            // Android: format=GL_RGBA, readback bytes = R,G,B,A -> pack as A<<24 | R<<16 | G<<8 | B
+            // Desktop: format=GL_BGRA, readback bytes = B,G,R,A -> pack as A<<24 | R<<16 | G<<8 | B
+            u32 gpu_px;
+#if defined(__ANDROID__)
+            gpu_px = (readback[3] << 24) | (readback[0] << 16) | (readback[1] << 8) | readback[2];
+#else
+            gpu_px = (readback[3] << 24) | (readback[2] << 16) | (readback[1] << 8) | readback[0];
+#endif
+
+            if (log_this_frame)
+            {
+                Msg("[VIDEODIAG]   GPU readback center: raw_bytes=%02x%02x%02x%02x, packed_cpu_fmt=%08x vs CPU center=%08x",
+                    readback[0], readback[1], readback[2], readback[3], gpu_px, cpu_center_px);
+            }
+        }
+        else if (log_this_frame)
+        {
+            Msg("[VIDEODIAG]   CPU: px0=%08x px1=%08x px2=%08x px3=%08x, center=%08x",
+                cpu_px0, cpu_px1, cpu_px2, cpu_px3, cpu_center_px);
+        }
+    }
+
+    static bool s_logged_first_frame = false;
+    if (!s_logged_first_frame && !frame.empty())
+    {
+        Msg("* GL: Theora first frame uploaded: %ux%u px=%08x",
+            static_cast<unsigned int>(w),
+            static_cast<unsigned int>(h),
+            static_cast<unsigned int>(frame[0]));
+        s_logged_first_frame = true;
+    }
+}
+
+;
 
 void CTexture::apply_avi(CBackend& cmd_list, u32 dwStage) const
 {
@@ -198,50 +353,115 @@ void CTexture::Load()
     string_path fn;
     if (FS.exist(fn, "$game_textures$", cName.c_str(), ".ogm"))
     {
-        // AVI
         pTheora = xr_new<CTheoraSurface>();
         m_play_time = 0xFFFFFFFF;
 
         if (!pTheora->Load(fn))
         {
+            Msg("! GL: failed to open video stream: %s", fn);
             xr_delete(pTheora);
-            FATAL("Can't open video stream");
+            pTheora = nullptr;
+            pSurface = 0;
+            return;
         }
-        else
+
+        flags.MemoryUsage = pTheora->Width(true) * pTheora->Height(true) * 4;
+        pTheora->Play(TRUE, Device.dwTimeContinual);
+
+        GLuint pTexture = 0;
+#ifdef XR_PLATFORM_GLES
+        // GLES UI has no YUV2RGB shader and no pow2 padding requirement;
+        // use the real video size so the frame maps 1:1 without letterbox.
+        u32 _w = pTheora->Width(true);
+        u32 _h = pTheora->Height(true);
+#else
+        u32 _w = pTheora->Width(false);
+        u32 _h = pTheora->Height(false);
+#endif
+
+        ClearGLErrors();
+
+        // Direct CPU upload path; avoids PBO/BGRA pitfalls on Android GLES.
+        pBuffer = 0;
+
+        const texture_upload_unit uploadUnit(GL_TEXTURE_2D);
+        glGenTextures(1, &pTexture);
+        glBindTexture(GL_TEXTURE_2D, pTexture);
+        CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0));
+        CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0));
+        CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR));
+        CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR));
+        CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE));
+        CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE));
+
+#ifdef XR_PLATFORM_GLES
+        CHK_GL(glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA8,
+            static_cast<GLsizei>(_w), static_cast<GLsizei>(_h),
+            0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr));
+#else
+        CHK_GL(glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA8,
+            static_cast<GLsizei>(_w), static_cast<GLsizei>(_h),
+            0, GL_BGRA, GL_UNSIGNED_BYTE, nullptr));
+#endif
+
+        pSurface = pTexture;
+        desc = GL_TEXTURE_2D;
+        size_set(_w, _h);
+
+        // Initialize video texture to opaque black to avoid uninitialized green/garbage frames.
+        if (_w && _h)
         {
-            flags.MemoryUsage = pTheora->Width(true) * pTheora->Height(true) * 4;
-            pTheora->Play(TRUE, Device.dwTimeContinual);
+            static xr_vector<u32> black;
+            black.assign(static_cast<size_t>(_w) * static_cast<size_t>(_h), 0xFF000000u);
 
-            // Now create texture
-            GLuint pTexture = 0;
-            u32 _w = pTheora->Width(false);
-            u32 _h = pTheora->Height(false);
-
-            ClearGLErrors();
-
-            glGenBuffers(1, &pBuffer);
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pBuffer);
-            CHK_GL(glBufferData(GL_PIXEL_UNPACK_BUFFER, flags.MemoryUsage, nullptr, GL_STREAM_DRAW));
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-
-            const texture_upload_unit uploadUnit(GL_TEXTURE_2D);
-            glGenTextures(1, &pTexture);
             glBindTexture(GL_TEXTURE_2D, pTexture);
-            CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0));
-            CHK_GL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0));
-            CHK_GL(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, _w, _h, 0, GL_BGRA, GL_UNSIGNED_BYTE, nullptr));
 
-            pSurface = pTexture;
-            desc = GL_TEXTURE_2D;
-            size_set(_w, _h);
-            GLenum err = glGetError();
-            if (err != GL_NO_ERROR)
-            {
-                Msg("Invalid video stream: 0x%x", err);
-                xr_delete(pTheora);
-                pSurface = 0;
-            }
+#ifdef XR_PLATFORM_GLES
+            CHK_GL(glTexSubImage2D(
+                GL_TEXTURE_2D, 0, 0, 0,
+                static_cast<GLsizei>(_w), static_cast<GLsizei>(_h),
+                GL_RGBA, GL_UNSIGNED_BYTE, black.data()));
+#else
+            CHK_GL(glTexSubImage2D(
+                GL_TEXTURE_2D, 0, 0, 0,
+                static_cast<GLsizei>(_w), static_cast<GLsizei>(_h),
+                GL_BGRA, GL_UNSIGNED_BYTE, black.data()));
+#endif
         }
+
+        const GLenum err = glGetError();
+        if (err != GL_NO_ERROR)
+        {
+            Msg("! GL: invalid video stream: 0x%x", static_cast<unsigned int>(err));
+            xr_delete(pTheora);
+            pTheora = nullptr;
+            pSurface = 0;
+            return;
+        }
+
+        static bool s_logged_video_enabled = false;
+        if (!s_logged_video_enabled)
+        {
+            Msg("* GL: Theora video texture enabled: %s", fn);
+            s_logged_video_enabled = true;
+        }
+
+#ifdef __ANDROID__
+        // Track GPU texture memory for video textures (mutually exclusive path, not via texture_load)
+        if (flags.MemoryUsage > 0)
+            ::Memory.track_mem(xrMemory::MEMCAT_GPU_TEX_LIVE, flags.MemoryUsage / 1024);
+        
+        // One-shot log for gpu_tex-path=theora (RISK B - confirm mutual exclusivity)
+        static bool s_gpu_tex_path_theora_logged = false;
+        if (!s_gpu_tex_path_theora_logged && flags.MemoryUsage > 1024 * 1024)
+        {
+            Msg("* MEM: gpu_tex-path=theora tex=%s size_kb=%zu", cName.c_str(), flags.MemoryUsage / 1024);
+            s_gpu_tex_path_theora_logged = true;
+        }
+#endif
+
     }
     else if (FS.exist(fn, "$game_textures$", cName.c_str(), ".avi"))
     {
@@ -258,28 +478,42 @@ void CTexture::Load()
         {
             flags.MemoryUsage = pAVI->m_dwWidth * pAVI->m_dwHeight * 4;
 
-            // Create pixel buffer object
-            glGenBuffers(1, &pBuffer);
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pBuffer);
-            CHK_GL(glBufferData(GL_PIXEL_UNPACK_BUFFER, flags.MemoryUsage, nullptr, GL_STREAM_DRAW));
+                // Create pixel buffer object
+                glGenBuffers(1, &pBuffer);
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pBuffer);
+                CHK_GL(glBufferData(GL_PIXEL_UNPACK_BUFFER, flags.MemoryUsage, nullptr, GL_STREAM_DRAW));
 
-            // Now create texture to copy PBO into
-            GLuint pTexture = 0;
-            const texture_upload_unit uploadUnit(GL_TEXTURE_2D);
-            glGenTextures(1, &pTexture);
-            glBindTexture(GL_TEXTURE_2D, pTexture);
-            CHK_GL(glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, pAVI->m_dwWidth, pAVI->m_dwHeight));
+                // Now create texture to copy PBO into
+                GLuint pTexture = 0;
+                const texture_upload_unit uploadUnit(GL_TEXTURE_2D);
+                glGenTextures(1, &pTexture);
+                glBindTexture(GL_TEXTURE_2D, pTexture);
+                CHK_GL(glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, pAVI->m_dwWidth, pAVI->m_dwHeight));
 
-            pSurface = pTexture;
-            desc = GL_TEXTURE_2D;
-            size_set(pAVI->m_dwWidth, pAVI->m_dwHeight);
-            if (glGetError() != GL_NO_ERROR)
-            {
-                FATAL("Invalid video stream");
-                xr_delete(pAVI);
-                pSurface = 0;
+                pSurface = pTexture;
+                desc = GL_TEXTURE_2D;
+                size_set(pAVI->m_dwWidth, pAVI->m_dwHeight);
+                if (glGetError() != GL_NO_ERROR)
+                {
+                    FATAL("Invalid video stream");
+                    xr_delete(pAVI);
+                    pSurface = 0;
+                }
+
+#ifdef __ANDROID__
+                // Track GPU texture memory for AVI video textures (mutually exclusive path, not via texture_load)
+                if (flags.MemoryUsage > 0)
+                    ::Memory.track_mem(xrMemory::MEMCAT_GPU_TEX_LIVE, flags.MemoryUsage / 1024);
+                
+                // One-shot log for gpu_tex-path=avi (RISK B - confirm mutual exclusivity)
+                static bool s_gpu_tex_path_avi_logged = false;
+                if (!s_gpu_tex_path_avi_logged && flags.MemoryUsage > 1024 * 1024)
+                {
+                    Msg("* MEM: gpu_tex-path=avi tex=%s size_kb=%zu", cName.c_str(), flags.MemoryUsage / 1024);
+                    s_gpu_tex_path_avi_logged = true;
+                }
+#endif
             }
-        }
 #endif
     }
     else if (FS.exist(fn, "$game_textures$", cName.c_str(), ".seq"))
@@ -346,6 +580,20 @@ void CTexture::Unload()
     //.	if (flags.bLoaded)		Msg		("* Unloaded: %s",cName.c_str());
 
     flags.bLoaded = FALSE;
+#ifdef __ANDROID__
+    if (flags.MemoryUsage > 0)
+    {
+        ::Memory.track_mem(xrMemory::MEMCAT_GPU_TEX_LIVE, -(long long)(flags.MemoryUsage / 1024));
+        
+        // One-shot log for gpu_tex-hook unload (RISK C - confirm subtraction happens)
+        static bool s_gpu_tex_unload_logged = false;
+        if (!s_gpu_tex_unload_logged && flags.MemoryUsage > 1024 * 1024)
+        {
+            Msg("* MEM: gpu_tex-hook fired unload tex=%s size_kb=%zu", cName.c_str(), flags.MemoryUsage / 1024);
+            s_gpu_tex_unload_logged = true;
+        }
+    }
+#endif
     if (!seqDATA.empty())
     {
         CHK_GL(glDeleteTextures(seqDATA.size(), seqDATA.data()));

@@ -304,16 +304,33 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
     }
     if (g_pGamePersistent)
         g_pGamePersistent->OnAppStart();
-    else if (!strstr(Core.Params, "-no_console"))
-        Console->Show();
-    else
-        Msg("[GLES-STUB] Console->Show() suppressed by -no_console");
+// [gles-noconsole-guard]
+#ifdef XR_PLATFORM_GLES
+    if (strstr(Core.Params, "-no_console") && Console)
+        Console->Hide();
+#endif
+
+#ifdef XR_PLATFORM_GLES
+    if (strstr(Core.Params, "-no_console") && Console)
+        Console->Hide();
+#endif
+
+    if (!g_pGamePersistent)
+    {
+        if (!strstr(Core.Params, "-no_console"))
+            Console->Show();
+        else
+            Msg("[GLES-STUB] Console->Show() suppressed by -no_console");
+    }
 
     FrameMarkEnd(FRAME_MARK_APPLICATION_STARTUP);
+    log_memory_phase("boot");
+    Memory.snapshot_boot_baseline();
 }
 
 CApplication::~CApplication()
 {
+    log_memory_phase("t_shutdown");
     FrameMarkStart(FRAME_MARK_APPLICATION_SHUTDOWN);
 
     if (g_pGamePersistent)

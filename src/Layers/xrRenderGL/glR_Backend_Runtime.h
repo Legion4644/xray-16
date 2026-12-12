@@ -1,9 +1,202 @@
 #pragma once
 
 #include "glStateUtils.h"
+#include "../../xrCore/xrCore.h"
+#include <cstdio>
+#include <cerrno>
 
 namespace xray::render::RENDER_NAMESPACE
 {
+#if defined(__ANDROID__) && defined(XR_PLATFORM_GLES)
+static bool g_stencil_diag_checked = false;
+static bool g_stencil_diag_enabled = false;
+static bool g_stencil_diag_gate_logged = false;
+static u32 g_stencil_diag_calls = 0;
+#endif
+
+IC void CBackend::log_stencil_diag(const char* pt)
+{
+#if defined(__ANDROID__) && defined(XR_PLATFORM_GLES)
+    if (!g_stencil_diag_checked)
+    {
+        g_stencil_diag_checked = true;
+        FILE* f = fopen("/storage/emulated/0/XRay/render_diag.txt", "rb");
+        if (f)
+        {
+            fclose(f);
+            g_stencil_diag_enabled = true;
+        }
+        else
+        {
+            int errsv = errno;
+            g_stencil_diag_enabled = false;
+        }
+    }
+
+    if (!g_stencil_diag_gate_logged)
+    {
+        g_stencil_diag_gate_logged = true;
+        if (g_stencil_diag_enabled)
+        {
+            Msg("[STENCILDIAG] gate=1");
+        }
+        else
+        {
+            int errsv = errno;
+            Msg("[STENCILDIAG] gate=0 errno=%d", errsv);
+        }
+    }
+
+    if (!g_stencil_diag_enabled)
+        return;
+
+    if (g_stencil_diag_calls >= 2000)
+        return;
+
+    GLenum err = GL_NO_ERROR;
+    GLenum fbStatus = 0;
+    GLint depthObj = 0, depthSize = 0;
+    GLint stencilObj = 0, stencilSize = 0;
+    GLint stTest = 0, func = 0, ref = 0, mask = 0, wmask = 0;
+
+    fbStatus = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+    err = glGetError();
+
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depthObj);
+    err = glGetError();
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &depthSize);
+    err = glGetError();
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &stencilObj);
+    err = glGetError();
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE, &stencilSize);
+    err = glGetError();
+
+    glGetIntegerv(GL_STENCIL_TEST, &stTest);
+    err = glGetError();
+    glGetIntegerv(GL_STENCIL_FUNC, &func);
+    err = glGetError();
+    glGetIntegerv(GL_STENCIL_REF, &ref);
+    err = glGetError();
+    glGetIntegerv(GL_STENCIL_VALUE_MASK, &mask);
+    err = glGetError();
+    glGetIntegerv(GL_STENCIL_WRITEMASK, &wmask);
+    err = glGetError();
+
+    Msg("[STENCILDIAG] pt=%s call=%u fbStatus=0x%X depthObj=%d depthSize=%d stencilObj=%d stencilSize=%d stTest=%d func=0x%X ref=%d mask=0x%X wmask=0x%X err=0x%X",
+        pt, g_stencil_diag_calls, fbStatus, depthObj, depthSize, stencilObj, stencilSize, stTest, func, ref, mask, wmask, err);
+
+    {
+        GLint dFunc = 0;
+        GLint dTestI = glIsEnabled(GL_DEPTH_TEST) ? 1 : 0;
+        GLint bTestI = glIsEnabled(GL_BLEND) ? 1 : 0;
+        GLint cullOn = glIsEnabled(GL_CULL_FACE) ? 1 : 0;
+        GLint cullFaceMode = 0;
+        GLint frontFace = 0;
+        GLint bSrc = 0;
+        GLint bDst = 0;
+        GLint bEq = 0;
+        GLint vpI[4] = { 0, 0, 0, 0 };
+        GLfloat drF[2] = { 0.f, 0.f };
+        GLboolean dWrite = GL_FALSE;
+        GLboolean cMask[4] = { GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE };
+        CHK_GL(glGetIntegerv(GL_DEPTH_FUNC, &dFunc));
+        CHK_GL(glGetBooleanv(GL_DEPTH_WRITEMASK, &dWrite));
+        CHK_GL(glGetBooleanv(GL_COLOR_WRITEMASK, cMask));
+        CHK_GL(glGetIntegerv(GL_BLEND_SRC_RGB, &bSrc));
+        CHK_GL(glGetIntegerv(GL_BLEND_DST_RGB, &bDst));
+        CHK_GL(glGetIntegerv(GL_BLEND_EQUATION_RGB, &bEq));
+        CHK_GL(glGetIntegerv(GL_CULL_FACE_MODE, &cullFaceMode));
+        CHK_GL(glGetIntegerv(GL_FRONT_FACE, &frontFace));
+        CHK_GL(glGetIntegerv(GL_VIEWPORT, vpI));
+        CHK_GL(glGetFloatv(GL_DEPTH_RANGE, drF));
+        Msg("[STENCILDIAG2] pt=%s depthTest=%d depthFunc=0x%X depthWrite=%d colorMask=%d%d%d%d blend=%d srcRGB=0x%X dstRGB=0x%X eqRGB=0x%X cullOn=%d cullFaceMode=0x%X frontFace=0x%X vp=%d,%d,%d,%d depthRange=%.3f..%.3f",
+            pt, dTestI, (unsigned)dFunc, (int)dWrite, (int)cMask[0], (int)cMask[1], (int)cMask[2], (int)cMask[3],
+            bTestI, (unsigned)bSrc, (unsigned)bDst, (unsigned)bEq, cullOn, (unsigned)cullFaceMode, (unsigned)frontFace,
+            vpI[0], vpI[1], vpI[2], vpI[3], (double)drF[0], (double)drF[1]);
+    }
+    g_stencil_diag_calls++;
+#endif
+}
+
+#if defined(__ANDROID__) && defined(XR_PLATFORM_GLES)
+static void log_sun_diag_impl()
+{
+    static bool checked = false;
+    static bool enabled = false;
+    static bool gate_logged = false;
+    static u32 calls = 0;
+
+    if (!checked)
+    {
+        checked = true;
+        FILE* f = fopen("/storage/emulated/0/XRay/render_diag.txt", "rb");
+        if (f)
+        {
+            fclose(f);
+            enabled = true;
+        }
+        else
+        {
+            enabled = false;
+        }
+    }
+
+    if (!gate_logged)
+    {
+        gate_logged = true;
+        if (enabled)
+            Msg("[SUNDIAG] gate=1");
+        else
+            Msg("[SUNDIAG] gate=0");
+    }
+
+    if (!enabled)
+        return;
+
+    if (calls >= 3)
+        return;
+
+    GLenum err = GL_NO_ERROR;
+    GLenum fbStatus = 0;
+    GLint depthObj = 0, depthSize = 0;
+
+    fbStatus = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+    err = glGetError();
+
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depthObj);
+    err = glGetError();
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &depthSize);
+    err = glGetError();
+
+    Msg("[SUNDIAG] call=%u fbStatus=0x%X depthObj=%d depthSize=%d smapFmt=n/a drawCalls=n/a compareMode=n/a compareFunc=n/a q=n/a near=n/a far=n/a nBias=n/a nScale=n/a fBias=n/a fScale=n/a err=0x%X",
+        calls,
+        fbStatus,
+        depthObj,
+        depthSize,
+        err);
+
+    calls++;
+}
+#endif
+
+IC void CBackend::log_sun_diag()
+{
+#if defined(__ANDROID__) && defined(XR_PLATFORM_GLES)
+    log_sun_diag_impl();
+#endif
+}
+
+#if defined(__ANDROID__) && defined(XR_PLATFORM_GLES)
+void xr_gl_log_env_diag_impl();
+#endif
+
+IC void CBackend::log_env_diag()
+{
+#if defined(__ANDROID__) && defined(XR_PLATFORM_GLES)
+    xr_gl_log_env_diag_impl();
+#endif
+}
+
 IC void CBackend::set_xform(u32 ID, const Fmatrix& M)
 {
     stat.xforms++;
@@ -206,6 +399,7 @@ ICF void CBackend::set_PS(GLuint _ps, LPCSTR _n)
         stat.ps++;
         ps = _ps;
         //CHK_GL(glUseProgramStages(HW.pPP, GL_FRAGMENT_SHADER_BIT, ps));
+        current_shader_name = _n;
 #ifdef DEBUG
 		ps_name = _n;
 #endif
@@ -476,9 +670,52 @@ IC void CBackend::SetViewport(const D3D_VIEWPORT& viewport) const
     glDepthRangef(viewport.MinDepth, viewport.MaxDepth);
 }
 
+IC void CBackend::SetViewportScissor(const D3D_VIEWPORT& viewport) const
+{
+    const GLint vx = static_cast<GLint>(viewport.TopLeftX);
+    const GLint vy = static_cast<GLint>(viewport.TopLeftY);
+    const GLsizei vw = static_cast<GLsizei>(viewport.Width);
+    const GLsizei vh = static_cast<GLsizei>(viewport.Height);
+
+    glViewport(vx, vy, vw, vh);
+    glDepthRangef(viewport.MinDepth, viewport.MaxDepth);
+
+    // Scoped D3D-like viewport clipping for dynamic shadow atlas cells.
+    // This is intentionally not installed in global SetViewport: the previous
+    // global experiment produced a fixed screen-space artifact. Only the R2
+    // shadow-map cell path calls this helper.
+    if (vw > 0 && vh > 0)
+    {
+        CHK_GL(glEnable(GL_SCISSOR_TEST));
+        CHK_GL(glScissor(vx, vy, vw, vh));
+    }
+    else
+    {
+        CHK_GL(glDisable(GL_SCISSOR_TEST));
+    }
+}
+
 IC void CBackend::set_Stencil(u32 _enable, u32 _func, u32 _ref, u32 _mask, u32 _writemask, u32 _fail, u32 _pass,
                               u32 _zfail)
 {
+    static bool no_stencil_checked = false;
+    static bool no_stencil = false;
+    if (!no_stencil_checked)
+    {
+        no_stencil = strstr(Core.Params, "-no_stencil") != nullptr;
+        no_stencil_checked = true;
+        if (no_stencil)
+        {
+            Msg("[STENCILDIAG] no_stencil_flag=1");
+        }
+    }
+
+    if (no_stencil && _enable)
+    {
+        glDisable(GL_STENCIL_TEST);
+        return;
+    }
+
 #ifdef XR_PLATFORM_WEB
     if (stencil_enable != _enable)
     {
@@ -632,7 +869,7 @@ ICF void CBackend::set_FillMode(u32 _mode)
     if (fill_mode != _mode)
     {
         fill_mode = _mode;
-#ifndef XR_PLATFORM_WEB // wireframe is a debug feature; GLES has no glPolygonMode
+#if !defined(XR_PLATFORM_WEB) && !defined(XR_PLATFORM_GLES) // wireframe is a debug feature; GLES has no glPolygonMode
         glPolygonMode(GL_FRONT_AND_BACK, glStateUtils::ConvertFillMode(_mode));
 #endif
     }

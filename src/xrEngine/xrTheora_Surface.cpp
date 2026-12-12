@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "xrMenuDebug.h"
 #include "xrTheora_Surface.h"
 #include "xrTheora_Stream.h"
 
@@ -129,6 +130,11 @@ bool CTheoraSurface::Load(const char* fname)
         }
 #endif
         //. VERIFY3 (btwIsPow2(m_rgb->t_info.frame_width)&&btwIsPow2(m_rgb->t_info.frame_height),"Invalid size.",fname);
+        Msg("[VIDEODIAG] LOAD name=%s frame=%dx%d offset=(%d,%d) alpha=%d",
+            fname,
+            m_rgb->t_info.frame_width, m_rgb->t_info.frame_height,
+            m_rgb->t_info.offset_x, m_rgb->t_info.offset_y,
+            m_alpha ? 1 : 0);
         tm_total = m_rgb->tm_total;
         VERIFY(0 != tm_total);
         // reset playback
@@ -183,6 +189,27 @@ u32 CTheoraSurface::Height(bool bRealSize)
     ;
 }
 
+void CTheoraSurface::GetTelemetry(TheoraTelemetry& out)
+{
+    if (!m_rgb)
+        return;
+
+    yuv_buffer* yuv = m_rgb->CurrentFrame();
+    out.d_frame = static_cast<u32>(m_rgb->GetDecodedFrame());
+    out.granulepos = m_rgb->GetGranulePos();
+    out.width = Width(true);
+    out.height = Height(true);
+
+    if (yuv)
+    {
+        out.y_stride = yuv->y_stride;
+        out.uv_stride = yuv->uv_stride;
+        out.y_ptr = yuv->y;
+        out.u_ptr = yuv->u;
+        out.v_ptr = yuv->v;
+    }
+}
+
 void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
 {
     VERIFY(m_rgb);
@@ -191,6 +218,32 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
 
     u32 width = Width(true);
     u32 height = Height(true);
+
+#if defined(__ANDROID__)
+    // GLES UI shader does NOT convert YUV->RGB, so we must always take the CPU path.
+    const bool kGlesForceCpuYuv2Rgb = true; // DBG-CURE-B: CPU converte YUV->RGB; shader vira COPY (sem dupla conversao).
+#else
+    const bool kGlesForceCpuYuv2Rgb = false;
+#endif
+
+    static bool s_logged_platform_info = false;
+    if (!s_logged_platform_info)
+    {
+        Msg("[VIDEODIAG] TheoraSurface: bShaderYUV2RGB=%d, kGlesForceCpuYuv2Rgb=%d, __ANDROID__=1, XR_PLATFORM_GLES=%d, XR_PLATFORM_ANDROID=%d",
+            bShaderYUV2RGB, kGlesForceCpuYuv2Rgb,
+#ifdef XR_PLATFORM_GLES
+            1
+#else
+            0
+#endif
+#ifdef XR_PLATFORM_ANDROID
+            , 1
+#else
+            , 0
+#endif
+        );
+        s_logged_platform_info = true;
+    }
 
     static const float K = 0.256788f + 0.504129f + 0.097906f;
 
@@ -204,7 +257,7 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
 
         u32 pos = 0;
 
-        if (!bShaderYUV2RGB)
+        if (!bShaderYUV2RGB || kGlesForceCpuYuv2Rgb)
         {
             for (u32 h = 0; h < height; ++h)
             {
@@ -276,7 +329,57 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
         _pos = pos;
     }
 
+    // DBG-MED-SCAN: varredura vertical plano->pack nos pixels verdes. NAO e cura.
+    {
+        static int s_medscan = 0;
+        if (MenuDebug::enabled() && s_medscan < 3 && yuv_rgb)
+        {
+            ++s_medscan;
+            const u32 mw = width, mh = height;
+            const int ys = (int)yuv_rgb->y_stride, uvs = (int)yuv_rgb->uv_stride;
+            Msg("[DBG-MED] scan start dims=%ux%u y_stride=%d uv_stride=%d",
+                mw, mh, ys, uvs);
+            const u32 xs[3] = { mw / 4u, mw / 2u, (mw * 3u) / 4u };
+            for (int ci = 0; ci < 3; ++ci)
+            {
+                const u32 x = xs[ci];
+                for (u32 y = 0; y < mh; y += 8u)
+                {
+                    const u32 yi = (u32)y * (u32)ys + x;
+                    const u32 ui = (u32)(y >> 1) * (u32)uvs + (x >> 1);
+                    const u8 Yr = yuv_rgb->y[yi];
+                    const u8 Ur = yuv_rgb->u[ui];
+                    const u8 Vr = yuv_rgb->v[ui];
+                    const u32 pk = data[(u32)y * mw + x];
+                    Msg("[DBG-MED] col=%d x=%u y=%u Yr=%u Ur=%u Vr=%u pack=%08x",
+                        ci, x, y, (u32)Yr, (u32)Ur, (u32)Vr, (u32)pk);
+                }
+            }
+            Msg("[DBG-MED] scan end");
+        }
+    }
     // alpha
+    // DBG-P1: 8 amostras da matriz CPU (bits manuais). Gated OFF.
+    static int s_p1=0;
+    if (MenuDebug::enabled() && s_p1<3) {
+        s_p1++;
+        u32 n = width * height;
+        if (n > 0) {
+            u32 half = n / 2;
+            u32 ix[8];
+            ix[0] = 0u;
+            ix[1] = (n > 1u) ? 1u : 0u;
+            ix[2] = (n > 2u) ? 2u : 0u;
+            ix[3] = (n > 3u) ? 3u : 0u;
+            ix[4] = (half > 0u) ? (half - 1u) : 0u;
+            ix[5] = half;
+            ix[6] = (half + 1u < n) ? (half + 1u) : (n - 1u);
+            ix[7] = n - 1u;
+            for (int k=0;k<8;k++) { u32 px=data[ix[k]];
+                Msg("[DBG-P1] f=%d i=%u RGBA=(%d,%d,%d,%d)", s_p1, ix[k],
+                    (px>>16)&0xff,(px>>8)&0xff,px&0xff,(px>>24)&0xff); }
+        }
+    }
     if (yuv_alpha)
     {
         yuv_buffer& yuv = *yuv_alpha;

@@ -294,6 +294,9 @@ public:
     void phase_combine();
     void phase_combine_volumetric();
     void phase_pp();
+
+    // [GL_MENU_DIAG] GL-compatible g_menu creation helper
+    void ensure_g_menu_valid();
 #if 0 // kept for historical reasons
     void phase_flip();
 #endif

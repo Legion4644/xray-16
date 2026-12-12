@@ -1,4 +1,6 @@
+#include "Layers/xrRenderGL/glLightDiag.h"
 #include "stdafx.h"
+#include "Layers/xrRenderGL/glLightDiag.h"
 #pragma hdrstop
 
 #include "ResourceManager.h"
@@ -188,6 +190,8 @@ u32 CBlender_Compile::r_Sampler(
 #endif
 
         // Sampler states
+    LightDiag::LogSamplerRequest(_name, dwStage, address);
+        LightDiag::LogSamplerRequest(_name, dwStage, address);
         i_Address(dwStage, address);
         i_Filter(dwStage, fmin, fmip, fmag);
         //.i_Filter				(dwStage,D3DTEXF_POINT,D3DTEXF_POINT,D3DTEXF_POINT); // show pixels

@@ -16,6 +16,7 @@
 #include "Include/xrRender/UIShader.h"
 #include "xrCore/Threading/Lock.hpp"
 #include "xrCore/Threading/ScopeLock.hpp"
+#include "xrCore/xrMemory.h"
 #include <iostream>
 
 xr_map<shared_str, TEX_INFO> CUITextureMaster::m_textures;
@@ -106,7 +107,23 @@ bool CUITextureMaster::InitTexture(
         sh_pair p = {it->second.file, shader_name};
         xr_map<sh_pair, ui_shader>::iterator sh_it = m_shaders.find(p);
         if (sh_it == m_shaders.end())
+        {
             m_shaders[p]->create(shader_name.c_str(), it->second.file.c_str());
+#ifdef __ANDROID__
+            if (!memmap_test_and_set_ui_hook_fired())
+            {
+                Msg("* MEM: ui-hook fired (UITextureMaster)");
+            }
+            string_path fn;
+            if (FS.exist(fn, "$game_textures$", it->second.file.c_str(), ".dds"))
+            {
+                IReader* S = FS.r_open(fn);
+                if (S && S->length() > 0)
+                    ::Memory.track_mem(xrMemory::MEMCAT_UI_INFO, S->length() / 1024);
+                FS.r_close(S);
+            }
+#endif
+        }
 
         out_shader = m_shaders[p];
         out_rect = (*it).second.rect;
@@ -120,12 +137,36 @@ bool CUITextureMaster::InitTexture(
 bool CUITextureMaster::InitTexture(const shared_str& texture_name, CUIStaticItem* tc, const shared_str& shader_name)
 {
     const auto it = m_textures.find(texture_name);
+    static int s_vtx_tm = 0; // DBG-VTX-BUILD
+    if (s_vtx_tm < 30 && texture_name.c_str() && strstr(texture_name.c_str(), "video"))
+    {
+        ++s_vtx_tm;
+        Msg("[DBG-VTX] UITextureMaster.InitTexture tex=%s shader=%s found=%d file=%s",
+            texture_name.c_str(), shader_name.c_str(), it != m_textures.end() ? 1 : 0,
+            it != m_textures.end() ? it->second.file.c_str() : "");
+    }
     if (it != m_textures.end())
     {
         sh_pair p = {it->second.file, shader_name};
         xr_map<sh_pair, ui_shader>::iterator sh_it = m_shaders.find(p);
         if (sh_it == m_shaders.end())
+        {
             m_shaders[p]->create(shader_name.c_str(), it->second.file.c_str());
+#ifdef __ANDROID__
+            if (!memmap_test_and_set_ui_hook_fired())
+            {
+                Msg("* MEM: ui-hook fired (UITextureMaster)");
+            }
+            string_path fn;
+            if (FS.exist(fn, "$game_textures$", it->second.file.c_str(), ".dds"))
+            {
+                IReader* S = FS.r_open(fn);
+                if (S && S->length() > 0)
+                    ::Memory.track_mem(xrMemory::MEMCAT_UI_INFO, S->length() / 1024);
+                FS.r_close(S);
+            }
+#endif
+        }
 
         tc->SetShader(m_shaders[p]);
         tc->SetTextureRect((*it).second.rect);

@@ -117,7 +117,7 @@ ICF void CBackend::set_PS(ID3DPixelShader* _ps, LPCSTR _n)
 #else
         HW.pContext->PSSetShader(ps);
 #endif
-
+        current_shader_name = _n;
 #ifdef DEBUG
         ps_name = _n;
 #endif
@@ -448,6 +448,20 @@ IC void CBackend::set_Stencil(
     // if (stencil_zfail        != _zfail)      { stencil_zfail=_zfail;         CHK_DX(HW.pDevice->SetRenderState   (
     // D3DRS_STENCILZFAIL,
     // _zfail               )); }
+}
+
+IC void CBackend::log_stencil_diag(const char* pt, u32 frame)
+{
+    (void)pt;
+    (void)frame;
+}
+
+IC void CBackend::log_sun_diag()
+{
+}
+
+IC void CBackend::log_env_diag()
+{
 }
 
 IC void CBackend::set_Z(u32 _enable)

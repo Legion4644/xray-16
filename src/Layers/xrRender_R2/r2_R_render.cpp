@@ -1,5 +1,17 @@
 #include "stdafx.h"
 
+#if defined(XRAY_PIXELREAD_DEBUG)
+extern void pixelread_dump_precombine(unsigned int, int, int);
+extern void pixelread_dump_postcombine(unsigned int, int, int);
+#endif
+
+// Temporary diagnostics for GL menu rendering
+#if defined(USE_OGL)
+#   define GL_MENU_DIAG 1
+#else
+#   define GL_MENU_DIAG 0
+#endif
+
 #include "xrCore/Threading/TaskManager.hpp"
 
 #include "xrEngine/IGame_Persistent.h"
@@ -16,6 +28,29 @@ void CRender::RenderMenu()
     TracyD3D11Zone(HW.profiler_ctx, "render_menu");
 #endif
     PIX_EVENT(render_menu);
+
+#if GL_MENU_DIAG
+    // --- RenderMenu entry diagnostics ---
+    Msg("[GL_MENU_DIAG] RenderMenu: START");
+    Msg("[GL_MENU_DIAG]   rt_Generic_0: %s (surf=%u)",
+        Target->rt_Generic_0 ? "valid" : "NULL",
+        Target->rt_Generic_0 ? Target->rt_Generic_0->pRT : 0);
+    Msg("[GL_MENU_DIAG]   rt_Generic_1: %s (surf=%u)",
+        Target->rt_Generic_1 ? "valid" : "NULL",
+        Target->rt_Generic_1 ? Target->rt_Generic_1->pRT : 0);
+    Msg("[GL_MENU_DIAG]   rt_Base_Depth: %s (surf=%u)",
+        Target->rt_Base_Depth ? "valid" : "NULL",
+        Target->rt_Base_Depth ? Target->rt_Base_Depth->pZRT : 0);
+    Msg("[GL_MENU_DIAG]   s_menu: %s",
+        Target->s_menu ? "loaded" : "NULL");
+    Msg("[GL_MENU_DIAG]   g_menu: %s (vb_stride=%u)",
+        Target->g_menu ? "created" : "NULL",
+        Target->g_menu ? Target->g_menu->vb_stride : 0);
+    Msg("[GL_MENU_DIAG]   get_base_rt(): %u", Target->get_base_rt());
+    Msg("[GL_MENU_DIAG]   get_base_zb(): %u", Target->get_base_zb());
+    Msg("[GL_MENU_DIAG]   Device.dwWidth=%u, dwHeight=%u", Device.dwWidth, Device.dwHeight);
+#endif
+
     //	Globals
     RCache.set_CullMode(CULL_CCW);
     RCache.set_Stencil(FALSE);
@@ -26,17 +61,56 @@ void CRender::RenderMenu()
         Target->u_setrt(RCache, Target->rt_Generic_0, nullptr, nullptr, Target->rt_Base_Depth); // LDR RT
         g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
     }
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] After Main Render u_setrt: FBO bound check in GL backend");
+#endif
     // Distort
     {
         Target->u_setrt(RCache, Target->rt_Generic_1, nullptr, nullptr, Target->rt_Base_Depth); // Now RT is a distortion mask
         RCache.ClearRT(Target->rt_Generic_1, color_rgba(127, 127, 0, 127));
         g_pGamePersistent->OnRenderPPUI_PP(); // PP-UI
     }
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] After Distort u_setrt: FBO bound check in GL backend");
+#endif
+
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] Before Actual Display u_setrt(base_rt, base_zb)");
+#endif
+
+    // [GL_MENU_DIAG] Ensure g_menu is valid for GL (lazy fix after CRenderTarget construction)
+#if defined(USE_OGL)
+    Target->ensure_g_menu_valid();
+#endif
 
     // Actual Display
     Target->u_setrt(RCache, Device.dwWidth, Device.dwHeight, Target->get_base_rt(), 0, 0, Target->get_base_zb());
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] After Actual Display u_setrt: FBO bound check in GL backend");
+#endif
     RCache.set_Shader(Target->s_menu);
     RCache.set_Geometry(Target->g_menu);
+    if (Target->s_menu && Target->s_menu->E[0] && !Target->s_menu->E[0]->passes.empty())
+    {
+        ref_pass p = Target->s_menu->E[0]->passes[0];
+        if (p && p->T)
+        {
+            CTexture* stage0_tex = nullptr;
+            for (u32 i = 0; i < p->T->size(); ++i)
+            {
+                if ((*p->T)[i].first == 0)
+                {
+                    stage0_tex = (*p->T)[i].second._get();
+                    break;
+                }
+            }
+            Msg("[COMPOSITE] frame=%u s_menu=%p T_sz=%d stage0_tex=%p(%s) rt_G0=%p rt_G1=%p base=%p",
+                Device.dwFrame, (void*)(Target->s_menu._get()), p->T ? (int)p->T->size() : 0,
+                (void*)stage0_tex, stage0_tex ? stage0_tex->cName.c_str() : "NULL",
+                (void*)Target->rt_Generic_0._get(), (void*)Target->rt_Generic_1._get(),
+                (void*)Target->get_base_rt());
+        }
+    }
 
     Fvector2 p0, p1;
     u32 Offset;
@@ -59,6 +133,7 @@ void CRender::RenderMenu()
     pv->set(float(_w + EPS), EPS, d_Z, d_W, C, p1.x, p0.y);
     pv++;
 #elif defined(USE_OGL)
+    // Note: GL vertex winding order differs from D3D (see original code)
     pv->set(EPS, EPS, d_Z, d_W, C, p0.x, p0.y);
     pv++;
     pv->set(EPS, float(_h + EPS), d_Z, d_W, C, p0.x, p1.y);
@@ -71,6 +146,9 @@ void CRender::RenderMenu()
 #   error No graphics API selected or enabled!
 #endif
     RImplementation.Vertex.Unlock(4, Target->g_menu->vb_stride);
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] RenderMenu: END (draw call issued)");
+#endif
     RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 }
 
@@ -378,7 +456,13 @@ void CRender::Render()
     // Postprocess
     {
         PIX_EVENT(DEFER_LIGHT_COMBINE);
+#if defined(XRAY_PIXELREAD_DEBUG)
+        pixelread_dump_precombine(Target->get_base_rt(), Device.dwWidth, Device.dwHeight);
+#endif
         Target->phase_combine();
+#if defined(XRAY_PIXELREAD_DEBUG)
+        pixelread_dump_postcombine(Target->get_base_rt(), Device.dwWidth, Device.dwHeight);
+#endif
     }
 
     VERIFY(dsgraph.mapDistort.empty());

@@ -1,10 +1,12 @@
 #include "stdafx.h"
+#include "log_light_diag.h"
 
 namespace xray::render::RENDER_NAMESPACE
 {
 void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
 {
     phase_accumulator(cmd_list);
+    log_light_diag_impl("point", L->flags.type, L->position.x, L->position.y, L->position.z, L->range, L->color.r, L->color.g, L->color.b, L->flags.bShadow, Device.dwFrame);
     RImplementation.Stats.l_visible++;
 
     ref_shader shader = L->s_point;
@@ -30,7 +32,32 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
     cmd_list.set_xform_world(L->m_xform);
     cmd_list.set_xform_view(Device.mView);
     cmd_list.set_xform_project(Device.mProject);
+#if defined(__ANDROID__) || defined(ANDROID) || defined(PLATFORM_ANDROID)
+    const bool bNearIntersect = enable_scissor(L);
+    static int g_muzzle_log_budget = 0;
+    if (g_muzzle_log_budget < 120)
+    {
+        Fvector dbg_Lpos;
+        Device.mView.transform_tiny(dbg_Lpos, L->position);
+        float dbg_dist = _sqrt(_sqr(dbg_Lpos.x) + _sqr(dbg_Lpos.y) + _sqr(dbg_Lpos.z));
+        Msg("[MUZZLELIGHT3] frame=%u type=%d shadow=%d range=%.2f near_intersect=%d dist=%.2f pos=(%.2f,%.2f,%.2f) view=(%.2f,%.2f,%.2f)",
+            Device.dwFrame,
+            static_cast<int>(L->flags.type),
+            static_cast<int>(L->flags.bShadow),
+            L->range,
+            bNearIntersect ? 1 : 0,
+            dbg_dist,
+            L->position.x,
+            L->position.y,
+            L->position.z,
+            dbg_Lpos.x,
+            dbg_Lpos.y,
+            dbg_Lpos.z);
+        ++g_muzzle_log_budget;
+    }
+#else
     enable_scissor(L);
+#endif
     enable_dbt_bounds(L);
 
     // *****************************	Mask by stencil		*************************************
@@ -53,6 +80,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
         cmd_list.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0x7f,
             D3DSTENCILOP_KEEP, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE);
     }
+    cmd_list.log_stencil_diag("P3-mask-back");
     draw_volume(cmd_list, L);
 
     // frontfaces: if (1<=stencil && zfail)	stencil = 0x1
@@ -67,6 +95,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
         cmd_list.set_Stencil(TRUE, D3DCMP_LESSEQUAL, 0x01, 0x7f, 0x7f,
             D3DSTENCILOP_KEEP, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE);
     }
+    cmd_list.log_stencil_diag("P3-mask-front");
     draw_volume(cmd_list, L);
 
     // nv-stencil recompression
@@ -121,17 +150,19 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
         //			HW.pDevice->SetSamplerState	( 0, D3DSAMP_MIPMAPLODBIAS, FOURCC_GET4 );
         //		}
 
-        cmd_list.set_CullMode(CULL_CW); // back
+    cmd_list.set_CullMode(CULL_CW); // back
         // Render if (light_id <= stencil && z-pass)
         if (!RImplementation.o.msaa)
         {
             cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+            cmd_list.log_stencil_diag("P3-shade-nonmsaa");
             draw_volume(cmd_list, L);
         }
         else // checked Holger
         {
             // per pixel
             cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+            cmd_list.log_stencil_diag("P3-shade-msaa-px");
             draw_volume(cmd_list, L);
 
             // per sample
@@ -140,6 +171,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
                 cmd_list.set_Element(shader_msaa[0]->E[_id]);
                 cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
                 cmd_list.set_CullMode(D3DCULL_CW);
+                cmd_list.log_stencil_diag("P3-shade-msaa-opt");
                 draw_volume(cmd_list, L);
             }
             else // checked Holger
@@ -151,6 +183,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
                     cmd_list.StateManager.SetSampleMask(u32(1) << i);
                     cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
                     cmd_list.set_CullMode(D3DCULL_CW);
+                    cmd_list.log_stencil_diag("P3-shade-msaa-dx11");
                     draw_volume(cmd_list, L);
                 }
                 cmd_list.StateManager.SetSampleMask(0xffffffff);
@@ -180,6 +213,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
         if (!RImplementation.o.msaa)
         {
             cmd_list.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+            cmd_list.log_stencil_diag("P3-bcopy-nonmsaa");
             draw_volume(cmd_list, L);
         }
         else // checked Holger
@@ -187,6 +221,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
             // per pixel
             cmd_list.set_CullMode(D3DCULL_CW);
             cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+            cmd_list.log_stencil_diag("P3-bcopy-msaa-px");
             draw_volume(cmd_list, L);
             if (RImplementation.o.msaa_opt)
             {
@@ -194,6 +229,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
                 cmd_list.set_Element(s_accum_mask_msaa[0]->E[SE_MASK_ACCUM_VOL]);
                 cmd_list.set_CullMode(D3DCULL_CW);
                 cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+                cmd_list.log_stencil_diag("P3-bcopy-msaa-opt");
                 draw_volume(cmd_list, L);
             }
             else // checked Holger
@@ -205,6 +241,7 @@ void CRenderTarget::accum_point(CBackend& cmd_list, light* L)
                     cmd_list.set_CullMode(D3DCULL_CW);
                     cmd_list.StateManager.SetSampleMask(u32(1) << i);
                     cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+                    cmd_list.log_stencil_diag("P3-bcopy-msaa-dx11");
                     draw_volume(cmd_list, L);
                 }
                 cmd_list.StateManager.SetSampleMask(0xffffffff);

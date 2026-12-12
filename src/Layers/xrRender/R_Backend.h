@@ -146,6 +146,8 @@ private:
 #   endif
 #endif // DEBUG
 
+    LPCSTR current_shader_name = nullptr;
+
 #ifdef XR_PLATFORM_WEB
     static inline u32 stencil_enable = u32(-1);
     static inline u32 stencil_func = u32(-1);
@@ -362,6 +364,8 @@ public:
     void set_Textures(STextureList* T);
     void set_Textures(ref_texture_list& T) { set_Textures(&*T); }
 
+    void set_Texture(u32 stage, CTexture* T);
+
     IC void set_Matrices(SMatrixList* M);
     IC void set_Matrices(ref_matrix_list& M) { set_Matrices(&*M); }
 
@@ -448,6 +452,11 @@ public:
     IC void set_Stencil(u32 _enable, u32 _func = D3DCMP_ALWAYS, u32 _ref = 0x00, u32 _mask = 0x00,
                         u32 _writemask = 0x00, u32 _fail = D3DSTENCILOP_KEEP, u32 _pass = D3DSTENCILOP_KEEP,
                         u32 _zfail = D3DSTENCILOP_KEEP);
+    IC void log_stencil_diag(const char* pt);
+    IC void log_sun_diag();
+    IC void log_env_diag();
+    void dbg_LogTextureStage(u32 stage);
+    unsigned int dbg_GetBoundTexture(u32 stage);
     IC void set_Z(u32 _enable);
     IC void set_ZFunc(u32 _func);
 #ifdef XR_PLATFORM_WEB
@@ -465,6 +474,9 @@ public:
     void set_ClipPlanes(u32 _enable, Fmatrix* _xform = nullptr, u32 fmask = 0xff);
     IC void set_Scissor(const Irect* rect = nullptr);
     IC void SetViewport(const D3D_VIEWPORT& viewport) const;
+#if defined(USE_OGL)
+    IC void SetViewportScissor(const D3D_VIEWPORT& viewport) const;
+#endif
 
     IC void SetTextureFactor(u32 factor) const;
     IC void SetAmbient(u32 ambient) const;

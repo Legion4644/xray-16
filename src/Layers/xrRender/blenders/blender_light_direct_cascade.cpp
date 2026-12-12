@@ -31,7 +31,7 @@ void CBlender_accum_direct_cascade::Compile(CBlender_Compile& C)
         C.r_Sampler_rtf("s_normal", r2_RT_N);
         C.r_Sampler_clw("s_material", r2_material);
         C.r_Sampler_rtf("s_accumulator", r2_RT_accum);
-        C.r_Sampler("s_lmap", r2_sunmask);
+        C.r_Sampler("s_lmap", r2_sunmask, false, D3DTADDRESS_CLAMP);
         if (b_HW_smap)
         {
             if (b_HW_PCF)
@@ -58,7 +58,7 @@ void CBlender_accum_direct_cascade::Compile(CBlender_Compile& C)
         C.r_Sampler_rtf("s_normal", r2_RT_N);
         C.r_Sampler_clw("s_material", r2_material);
         C.r_Sampler_rtf("s_accumulator", r2_RT_accum);
-        C.r_Sampler("s_lmap", r2_sunmask);
+        C.r_Sampler("s_lmap", r2_sunmask, false, D3DTADDRESS_CLAMP);
         if (b_HW_smap)
         {
             if (b_HW_PCF)
