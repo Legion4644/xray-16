@@ -29,6 +29,8 @@ void CRender::RenderMenu()
 #endif
     PIX_EVENT(render_menu);
 
+    RCache.set_MenuDrawing(true);
+
 #if GL_MENU_DIAG
     // --- RenderMenu entry diagnostics ---
     Msg("[GL_MENU_DIAG] RenderMenu: START");
@@ -150,6 +152,7 @@ void CRender::RenderMenu()
     Msg("[GL_MENU_DIAG] RenderMenu: END (draw call issued)");
 #endif
     RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+    RCache.set_MenuDrawing(false);
 }
 
 extern u32 g_r;

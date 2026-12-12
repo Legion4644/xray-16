@@ -187,6 +187,8 @@ private:
 #endif
     u32 alpha_ref;
 
+    bool bMenuDrawing = false;
+
     // Lists
     STextureList* T;
     SMatrixList* M;
@@ -457,6 +459,7 @@ public:
     IC void log_env_diag();
     void dbg_LogTextureStage(u32 stage);
     unsigned int dbg_GetBoundTexture(u32 stage);
+    IC void set_MenuDrawing(bool v) { bMenuDrawing = v; }
     IC void set_Z(u32 _enable);
     IC void set_ZFunc(u32 _func);
 #ifdef XR_PLATFORM_WEB

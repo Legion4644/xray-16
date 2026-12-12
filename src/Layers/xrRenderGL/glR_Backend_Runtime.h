@@ -613,6 +613,17 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV,
     stat.render.verts += countV;
     stat.render.polys += PC;
     constants.flush();
+    if (bMenuDrawing)
+    {
+        unsigned int unit0 = dbg_GetBoundTexture(0);
+        unsigned int unit1 = dbg_GetBoundTexture(1);
+        GLint fbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+        Msg("[DRAW_TIME] frame=%u shader=%s unit0=%u unit1=%u fbo=%u",
+            Device.dwFrame,
+            (current_shader_name ? current_shader_name : "NULL"),
+            unit0, unit1, (unsigned int)fbo);
+    }
 #ifdef XR_PLATFORM_WEB
     DrawIndexedBaseVertex(Topology, iIndexCount, startI, baseV);
 #else
@@ -630,6 +641,17 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC)
     stat.render.verts += iIndexCount;
     stat.render.polys += PC;
     constants.flush();
+    if (bMenuDrawing)
+    {
+        unsigned int unit0 = dbg_GetBoundTexture(0);
+        unsigned int unit1 = dbg_GetBoundTexture(1);
+        GLint fbo = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+        Msg("[DRAW_TIME] frame=%u shader=%s unit0=%u unit1=%u fbo=%u",
+            Device.dwFrame,
+            (current_shader_name ? current_shader_name : "NULL"),
+            unit0, unit1, (unsigned int)fbo);
+    }
 #ifdef XR_PLATFORM_WEB
     SetBaseVertex(0);
 #endif

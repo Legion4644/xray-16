@@ -57,10 +57,18 @@ void CDialogHolder::StartMenu(CUIDialogWnd* pDialog, bool bDoHideIndicators)
     }
     pDialog->SetHolder(this);
 
-    if (pDialog->NeedCursor())
+    bool need_cursor = pDialog->NeedCursor();
+    bool vis_before = GetUICursor().IsVisible();
+    if (need_cursor)
     {
         GetUICursor().Show();
         m_become_visible_time = Device.dwTimeContinual;
+    }
+    bool vis_after = GetUICursor().IsVisible();
+    {
+        shared_str name = pDialog->WindowName();
+        Msg("[CURSOR_GATE] frame=%u dialog=%s NeedCursor=%d vis_before=%d vis_after=%d",
+            Device.dwFrame, name.c_str(), need_cursor ? 1 : 0, vis_before ? 1 : 0, vis_after ? 1 : 0);
     }
 
     if (g_pGameLevel)
@@ -100,8 +108,16 @@ void CDialogHolder::StopMenu(CUIDialogWnd* pDialog)
     RemoveDialogToRender(pDialog);
     pDialog->SetHolder(NULL);
 
-    if (!TopInputReceiver() || !TopInputReceiver()->NeedCursor())
+    bool need_cursor = TopInputReceiver() && TopInputReceiver()->NeedCursor();
+    bool vis_before = GetUICursor().IsVisible();
+    if (!need_cursor)
         GetUICursor().Hide();
+    bool vis_after = GetUICursor().IsVisible();
+    {
+        shared_str name = pDialog->WindowName();
+        Msg("[CURSOR_GATE] frame=%u dialog=%s NeedCursor=%d vis_before=%d vis_after=%d",
+            Device.dwFrame, name.c_str(), need_cursor ? 1 : 0, vis_before ? 1 : 0, vis_after ? 1 : 0);
+    }
 }
 
 void CDialogHolder::AddDialogToRender(CUIWindow* pDialog)
