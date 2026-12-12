@@ -49,6 +49,7 @@ void dxUIRender::ResetTextureStage(u32 stage)
     CHK_GL(glActiveTexture(GL_TEXTURE0 + stage));
     CHK_GL(glBindTexture(GL_TEXTURE_2D, 0));
 #endif
+    RCache.dbg_LogTextureStage(stage);
 }
 /*
 void dxUIRender::StartTriList(u32 iMaxVerts)

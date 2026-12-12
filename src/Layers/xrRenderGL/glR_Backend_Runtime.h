@@ -399,6 +399,7 @@ ICF void CBackend::set_PS(GLuint _ps, LPCSTR _n)
         stat.ps++;
         ps = _ps;
         //CHK_GL(glUseProgramStages(HW.pPP, GL_FRAGMENT_SHADER_BIT, ps));
+        current_shader_name = _n;
 #ifdef DEBUG
 		ps_name = _n;
 #endif

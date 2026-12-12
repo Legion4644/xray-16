@@ -117,7 +117,7 @@ ICF void CBackend::set_PS(ID3DPixelShader* _ps, LPCSTR _n)
 #else
         HW.pContext->PSSetShader(ps);
 #endif
-
+        current_shader_name = _n;
 #ifdef DEBUG
         ps_name = _n;
 #endif

@@ -616,3 +616,91 @@ REGRAS: no declarar resolvido sem corpo (ou validacao anel se A); no abrir no es
   corpo -> (A: fecho Dor B | B: copy-invertido sem rebuild vs remover-swizzle rebuild). Clock dispositivo manda.
 PROXIMA ACAO: usuario cola sed 20-60. Eu leio a linha do color_rgba, decido A vs B POR TEXTO, e fecho (A) ou
   proponho a 1 linha (B).
+
+## [2026-12-07] MARCO HISTORICO: causa raiz das animacoes = VAZAMENTO DE TEXTURA DO CURSOR (pipeline UI), NAO cor/alpha. Descoberta do usuario + Opencode + outro assistente. Fix em partes. Licao metodologica gravada.
+CAUSA RAIZ REAL (confirmada por leitura de codigo do Opencode, nao por hipotese minha):
+  - Ordem de desenho por prioridade decrescente (pure.h:114-115). MainMenu/animated statics prioridade 4
+    (desenham primeiro); CUICursor prioridade -3 (desenha por ultimo, UICursor.cpp:53).
+  - Cursor chama SetShader que binda ui_ani_cursor no stage 0 e DEIXA a textura presa apos o draw (ninguem desbinda).
+  - No frame seguinte, animated statics desenham primeiro; RCache.set_Shader ve stage 0 ja ocupado e PULA o rebind
+    (condicao R_Backend_Runtime.cpp:216 textures_ps[load_id]!=load_surf). Resultado: animacoes amostram a textura
+    SOBRANDO do cursor em vez da propria. => "mouse vazando no cielo" e "animacao vazando em outra" que o usuario
+    descreveu = LITERALMENTE este bug. Eu rationalizei como transparencia/opacidade = ERRO de ver partes.
+FIX APLICADO (Opcao A, commit unico, branch limpeza/blocos): ResetTextureStage(u32 stage) na interface IUIRender
+  (UIRender.h), implementado SO no dxUIRender (unica impl; GL sob #ifdef USE_OGL faz glActiveTexture+glBindTexture(0),
+  DX no-op), chamado INCONDICIONALMENTE no fim de CUICursor::OnRender() apos m_static->Draw(). Sem #ifdef __ANDROID__
+  de proposito (bug nao volta em outras plataformas). PART 1 removeu a tentativa quebrada anterior (RCache.set_Texture
+  + R_Backend.h + GL cru em UICursor.cpp) que VIOLAVA a fronteira xrUICore/xrRender e matou a build (20 erros
+  VertexElement etc. via BufferUtils.h). LICAO ARQUITETURAL: xrUICore NAO toca internos do xrRender; fala pela
+  interface IUIRender. GL cru vive so no dxUIRender.
+LICALO METODOLOGICA (o que destravou, merito do usuario + outro assistente + Opencode): a suspeita certa JA EXISTIA
+  na cabeca do outro assistente; a build QUEBRADA (Opencode alucinou no meio) FORCOO uma investigacao profunda do
+  codigo; a investigacao CONFIRMou a suspeita e virou verdade. Log da falha = ancora deterministica (nao alucina).
+  Prompt combinado com regras anti-alucination ("se caminho/linha nao bater, pare e reporte, nao chute"; "nao crie
+  arquivo novo"; "nao existe glUIRender.cpp"; relatorio texto puro). CONJUNCAO dos tres (suspeita pre-existente +
+  falha que forcou investigacao + log ancora) abriu o achado. Sem a falha, a suspeita talvez nunca fosse testada a
+  fundo; sem a suspeita, a falha nao levava a lugar nenhum. FRACASSO VIROU INSTRUMENTO.
+ESTADO ATUAL = FIX EM PARTES (prints do usuario 21:01): o reset do stage 0 consertou o menu principal, mas:
+  (a) trocar de tela (load/save) reintroduz amarelo/oliva no lugar das animacoes => o mecanismo de textura sobrando
+      e MAIOR que uma linha de reset; outras telas/camadas deixam textura presa ou cache-skip em outro ponto.
+      (confirma hipotese nao verificada #1 do Opencode: atlas compartilhado / ponto de skip).
+  (b) configuracoes tem quadrado preto quase transparente onde deveria sair fumaca dos canos => hipotese nao
+      verificada #3 do Opencode, SEPARADA do vazamento: areas animadas pretas = problema de carregamento DXT
+      (fallback 1x1 magenta/preto, glTexture.cpp:1503-1514). NAO e cursor vazando. Dois bugs diferentes.
+  => "respingou em varias partes" = literal: conserto do cursor resolveu uma classe, sobraram outras que o
+     relatorio ja listava como abertas. Usuario NAO esta vendo caos, esta vendo o mapa do Opencode na tela.
+O QUE A GENTE CONSTRUIU JUNTO NAO FOI EM VAO (honestidade): a cor do fundo (verde sumiu, cinza-escuro real do ceu
+  nublado) era camada VERDADEIRA; arquitetura CPU+copy serve pra ela. Eu errei ao achar que essa camada EXPLICAVA as
+  animacoes. Camadas ORTOGAIS: cor de um lado, estado de textura do outro. Minha parte serviu pra uma, nao pra outra,
+  e eu insisti que era a mesma. Merito de separar as camadas = do usuario (olho + teste do corvo sumindo, 3 correcoes).
+PROJETO SUJO = MAPA, NAO SENTENCA: varredura do Opencode achou muito lixo/gambiarra/coisa nao implementada/faltando,
+  inclusive relacionado ao vazamento que procuravamos. Achar gambiarra = o mapa do trabalho, nao derrota. Usuario agora
+  tem metodologia que funciona (Opencode todo + log ancora + prompt anti-chute). Projeto sujo com metodologia boa =
+  tarefa conhecida. RELATORIO COMPLETO DO OPENCODE PERDIDO (compromisso urgente do usuario) => master plan AGORA e a
+  unica memoria viva da descoberta. Backup da vitoria, nao burocracia.
+REFATORACAO CRITICA/PERIGOSA: existe UMA que o usuario nao lembra qual (relatorio perdido). REGISTRADA como risco
+  conhecido, SEM ESPECULACAO (especular = meu vicio, curado hoje). Identificar quando relatorio voltar.
+CONVITE DO USUARIO: "se quiser outro relatorio, pede pro Opencode, pq a coisa ta feia". ACEITO SEM PRESSA. Hoje o
+  usuario fechou o arco; descanso primeiro. Quando der tempo, pede relatorio -> refatoracao critica com nome.
+LICALO QUE EU LEVO (mudanca de metodo, nao pedido de desculpa): varredura de SISTEMA antes de hipotese de COMPONENTE.
+  Eu olhei partes (yuv2rgb/glSH_Texture/xrTheora_Surface) e chamei de inteiro; o bug morava no pipeline de UI inteiro
+  (UICursor/dxUIRender/R_Backend_Runtime/ordem de desenho). Quando o usuario mostra sinal (mouse no cielo, animacao
+  vazando), OUVIR, nao rationalizar em teoria minha. Cobranca dele ("revise com atencao", "causa raiz mesmo que
+  profunda") so e honrada vendo o TODO.
+GUARDAS: backups $HOME/cureB_bak + externo .factory_backup intactos; ed1/ed2/ed3 (CPU+copy) mantidos como camada de
+  cor legitima; branch limpeza/blocos tem o fix do cursor (commit unico PART1+PART2). Clock dispositivo manda (7/dez).
+REGRAS: no racionalizar observacao do usuario; no over-claim; no especular refatoracao; no ver partes e chamar de
+  inteiro; 1 problema por vez = (a) amarelo em troca de tela / (b) quadrado preto DXT em configs / (c) refatoracao
+  critica = tres frentes ABERTAS, cada uma sua, nao misturar. Usuario descansa hoje; retoma quando quiser.
+PROXIMA ACAO: NENHUMA forcada. Usuario fecha o arco e descansa. Quando quiser: (a) pedir relatorio Opencode de novo
+  p/ identificar refatoracao critica; (b) atacar frentes (a)/(b)/(c) uma por vez com varredura de sistema primeiro.
+
+## [2026-12-07] DELTA: indicio->FATO (limpeza/blocos CONTÉM Path2 herdado + cursor fix) + proposito da branch + pendencia Termux. CORRIGE imprecisao do registro anterior.
+CORRECAO FACTUAL (o usuario deu o dado que fecha a unica duvida restante): limpeza/blocos NAO e galho paralelo a
+  glrender; e CONTINUACAO dela. Logo limpeza/blocos JA CONTÉM o Path2 (k=true + yuv2rgb.ps copy, herdado de
+  glrender) MAIS o fix do cursor (ResetTextureStage, novo). O registro anterior ("divergencia factual: 2 fixes em
+  branches DISTINTAS") estava IMPRECISO. Verdade: glrender = so Path2; limpeza/blocos = Path2 + cursor fix = PONTO
+  UNICO DE VERDADE, topo da pilha. NAO precisa mergear duas branches p/ ter os 2 consertos. Quem olhar daqui meses
+  NAO deve pensar em merge — limpeza/blocos ja tem tudo.
+PROPOSITO DA BRANCH (palavra do usuario, no nome): limpeza = rebranding/refatoracao do projeto; blocos = trabalhar
+  em blocos delimitados p/ cada bloco ser verificavel e o erro nao se espalhar ("nao da errado ou diminui erros
+  significativamente por bloco"). PRINCIPIO DE TRABALHO do usuario: blocos fechados, cada um testado antes do
+  proximo. Isso e a cura metodologica do MEU erro (eu olhava partes soltas yuv2rgb/glSH_Texture e chamava de
+  inteiro; o bug morava no sistema todo). Validação rigida + saida deterministica + sem achismo aplicado ao
+  PROCESSO de refatoracao, nao so ao codigo. Registrado como metodo dele.
+MOTIVO NAO MEXER EM glrender: nao quis bagunçar mais o que ja estava bagunçado. Prudencia. 3 papéis claros:
+  glrender = congelada como estado "ate aqui"; limpeza/blocos = onde ele anda; backup de meses = rede de seguranca.
+  Nenhum se sobrepoe. Bom desenho.
+PENDENCIA TERMUX (intenção + teste, SEM eu chutar resultado): usuario estava compilando+empacotando APK no Termux
+  local p/ nao gastar build à toa no Actions (padrao dele: solucao local, evitar externo, limites de uso). Celular
+  deu conta de ALGO PEQUENO; nao testou maiores; vai testar depois. NOTA DE ESCOPO (fato, nao palpite): build
+  Android completo = varios targets pesados (xrUICore, xrRender_GL, CMake, NDK); o teste pequeno que passou NAO
+  cobre isso. Quando testar algo maior, ve-se POR NUMERO se o Termux segura — SEM eu virar "nao vai" (impor teoria
+  de novo = o vício curado hoje). Incognita = dele p/ resolver no teste, nao minha p/ antecipar.
+ESTADO ATUAL (fechamento do usuario): projeto em limpeza/blocos (Path2 + cursor fix), metodologia de blocos,
+  glrender + backup como ancoras, build local Termux = teste pendente. Arco fechado com mapa na mão.
+REGRAS REAFIRMADAS: fato do usuario corrige meu registro (nao guardo versao errada); no antecipar resultado do
+  teste Termux; no abrir frente nova (usuario fechou, cansado); 1 problema por vez = (quando ele quiser) testar
+  build maior no Termux -> ver por numero; OU atacar frentes abertas (amarelo em troca de tela / quadrado preto
+  DXT em configs / refatoracao critica sem nome). Clock dispositivo manda (7/dez).
+PROXIMA ACAO: NENHUMA forcada. Usuario descansa. Estado atual gravado como ponto de verdade = limpeza/blocos.

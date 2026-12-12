@@ -146,6 +146,8 @@ private:
 #   endif
 #endif // DEBUG
 
+    LPCSTR current_shader_name = nullptr;
+
 #ifdef XR_PLATFORM_WEB
     static inline u32 stencil_enable = u32(-1);
     static inline u32 stencil_func = u32(-1);
@@ -453,6 +455,8 @@ public:
     IC void log_stencil_diag(const char* pt);
     IC void log_sun_diag();
     IC void log_env_diag();
+    void dbg_LogTextureStage(u32 stage);
+    unsigned int dbg_GetBoundTexture(u32 stage);
     IC void set_Z(u32 _enable);
     IC void set_ZFunc(u32 _func);
 #ifdef XR_PLATFORM_WEB

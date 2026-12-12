@@ -134,6 +134,29 @@ IC void CBackend::set_Pass(SPass* P)
 #endif
     }
     set_Constants(P->constants);
+    if (P->T)
+    {
+        CTexture* stage0_in = nullptr;
+        for (u32 i = 0; i < P->T->size(); ++i)
+        {
+            if ((*P->T)[i].first == 0)
+            {
+                stage0_in = (*P->T)[i].second._get();
+                break;
+            }
+        }
+        if (stage0_in)
+        {
+            CTexture* ps0_before = textures_ps[0];
+            unsigned int glunit0 = dbg_GetBoundTexture(0);
+            Msg("[TEXDRAW] frame=%u pass=%p shader=%s rt0=%p rt1=%p texlist_sz=%d stage0_in=%p(%s) ps0_before=%p(%s) glunit0=%u",
+                Device.dwFrame, (void*)P, (P->ps && P->ps->cName.c_str()) ? P->ps->cName.c_str() : "NULL",
+                pRT[0], pRT[1], (int)P->T->size(),
+                (void*)stage0_in, stage0_in->cName.c_str(),
+                (void*)ps0_before, ps0_before ? ps0_before->cName.c_str() : "NULL",
+                glunit0);
+        }
+    }
     set_Textures(P->T);
     set_Matrices(P->M);
 }

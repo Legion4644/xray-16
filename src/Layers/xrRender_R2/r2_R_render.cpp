@@ -90,6 +90,27 @@ void CRender::RenderMenu()
 #endif
     RCache.set_Shader(Target->s_menu);
     RCache.set_Geometry(Target->g_menu);
+    if (Target->s_menu && Target->s_menu->E[0] && !Target->s_menu->E[0]->passes.empty())
+    {
+        ref_pass p = Target->s_menu->E[0]->passes[0];
+        if (p && p->T)
+        {
+            CTexture* stage0_tex = nullptr;
+            for (u32 i = 0; i < p->T->size(); ++i)
+            {
+                if ((*p->T)[i].first == 0)
+                {
+                    stage0_tex = (*p->T)[i].second._get();
+                    break;
+                }
+            }
+            Msg("[COMPOSITE] frame=%u s_menu=%p T_sz=%d stage0_tex=%p(%s) rt_G0=%p rt_G1=%p base=%p",
+                Device.dwFrame, (void*)(Target->s_menu._get()), p->T ? (int)p->T->size() : 0,
+                (void*)stage0_tex, stage0_tex ? stage0_tex->cName.c_str() : "NULL",
+                (void*)Target->rt_Generic_0._get(), (void*)Target->rt_Generic_1._get(),
+                (void*)Target->get_base_rt());
+        }
+    }
 
     Fvector2 p0, p1;
     u32 Offset;

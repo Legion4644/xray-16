@@ -220,7 +220,23 @@ void CBackend::set_Textures(STextureList* textures_list)
 
                 if (load_surf)
                 {
-                    PGO(Msg("PGO:tex%d:%s", load_id, load_surf->cName.c_str()));
+                    CTexture* ps0_before = textures_ps[load_id];
+                    unsigned int glunit0 = dbg_GetBoundTexture(load_id);
+                    bool skip = (textures_ps[load_id] == load_surf) && !(load_surf && (load_surf->last_slice != load_surf->curr_slice));
+                    if (load_id == 0)
+                    {
+                        Msg("[TEXBIND] frame=%u load_id=%u load_surf=%p(%s) ps0=%p(%s) last_slice=%u curr_slice=%u skip=%d shader=%s glunit0=%u",
+                            Device.dwFrame, load_id, (void*)load_surf, load_surf->cName.c_str(),
+                            (void*)ps0_before, ps0_before ? ps0_before->cName.c_str() : "NULL",
+                            load_surf->last_slice, load_surf->curr_slice,
+                            skip ? 1 : 0,
+                            (current_shader_name ? current_shader_name : "NULL"),
+                            glunit0);
+                    }
+                    else
+                    {
+                        PGO(Msg("PGO:tex%d:%s", load_id, load_surf->cName.c_str()));
+                    }
                     load_surf->bind(*this, load_id);
                     //load_surf->Apply(load_id);
                     load_surf->last_slice = load_surf->curr_slice;
@@ -614,5 +630,34 @@ void CBackend::apply_lmaterial()
     hemi.set_neg_faces(o_hemi_cube[CROS_impl::CUBE_FACE_NEG_X],
                                 o_hemi_cube[CROS_impl::CUBE_FACE_NEG_Y],
                                 o_hemi_cube[CROS_impl::CUBE_FACE_NEG_Z]);
+}
+
+void CBackend::dbg_LogTextureStage(u32 stage)
+{
+    if (stage >= CTexture::mtMaxPixelShaderTextures)
+        return;
+    CTexture* T = textures_ps[stage];
+    if (T)
+        Msg("[TEXRESET] frame=%u stage=%u ps_before=%p(%s)", Device.dwFrame, stage, (void*)T, T->cName.c_str());
+    else
+        Msg("[TEXRESET] frame=%u stage=%u ps_before=NULL", Device.dwFrame, stage);
+}
+
+unsigned int CBackend::dbg_GetBoundTexture(u32 stage)
+{
+#ifdef USE_OGL
+    if (stage >= CTexture::mtMaxPixelShaderTextures)
+        return 0;
+    GLuint prev_active = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, (GLint*)&prev_active);
+    CHK_GL(glActiveTexture(GL_TEXTURE0 + stage));
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    CHK_GL(glActiveTexture(prev_active));
+    return (unsigned int)bound;
+#else
+    (void)stage;
+    return 0;
+#endif
 }
 } // namespace xray::render::RENDER_NAMESPACE
