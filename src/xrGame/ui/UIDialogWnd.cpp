@@ -76,14 +76,8 @@ void CUIDialogWnd::ShowDialog(bool bDoHideIndicators)
 {
     if (!IsShown())
     {
-        CDialogHolder* holder = CurrentDialogHolder();
-        size_t dialogs_before = holder ? holder->m_dialogsToRender.size() : 0;
-        size_t pp_wnds = 0;
-        if (MainMenu())
-            pp_wnds = MainMenu()->m_pp_draw_wnds.size();
-        Msg("[SWITCH] frame=%u dialog=%s dialogs_before=%zu dialogs_after=%zu pp_wnds=%zu",
-            Device.dwFrame, WindowName() ? WindowName() : "NULL",
-            dialogs_before, dialogs_before + 1, pp_wnds);
+        shared_str name = WindowName();
+        Msg("[SWITCH_OPEN] frame=%u dialog=%s", Device.dwFrame, name.c_str());
         CurrentDialogHolder()->StartDialog(this, bDoHideIndicators);
     }
 }
@@ -91,5 +85,9 @@ void CUIDialogWnd::ShowDialog(bool bDoHideIndicators)
 void CUIDialogWnd::HideDialog()
 {
     if (GetHolder() && IsShown())
+    {
+        shared_str name = WindowName();
+        Msg("[SWITCH_CLOSE] frame=%u dialog=%s", Device.dwFrame, name.c_str());
         GetHolder()->StopDialog(this);
+    }
 }
