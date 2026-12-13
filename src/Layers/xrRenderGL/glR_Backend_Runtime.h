@@ -613,16 +613,20 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV,
     stat.render.verts += countV;
     stat.render.polys += PC;
     constants.flush();
-    if (bMenuDrawing)
+    bool isVideo = (textures_ps[0] && strstr(textures_ps[0]->cName.c_str(), "video_"));
+    if (bMenuDrawing || isVideo)
     {
+        CTexture* cache0_tex = textures_ps[0];
+        const char* cache0 = cache0_tex ? cache0_tex->cName.c_str() : "NULL";
+        GLuint exp_gl0 = cache0_tex ? cache0_tex->surface_get() : 0;
         unsigned int unit0 = dbg_GetBoundTexture(0);
         unsigned int unit1 = dbg_GetBoundTexture(1);
         GLint fbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
-        Msg("[DRAW_TIME] frame=%u shader=%s unit0=%u unit1=%u fbo=%u",
+        Msg("[DRAW_TIME] frame=%u shader=%s cache0=%s exp_gl0=%u unit0=%u unit1=%u fbo=%u",
             Device.dwFrame,
             (current_shader_name ? current_shader_name : "NULL"),
-            unit0, unit1, (unsigned int)fbo);
+            cache0, (unsigned int)exp_gl0, unit0, unit1, (unsigned int)fbo);
     }
 #ifdef XR_PLATFORM_WEB
     DrawIndexedBaseVertex(Topology, iIndexCount, startI, baseV);
@@ -641,16 +645,20 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC)
     stat.render.verts += iIndexCount;
     stat.render.polys += PC;
     constants.flush();
-    if (bMenuDrawing)
+    bool isVideo = (textures_ps[0] && strstr(textures_ps[0]->cName.c_str(), "video_"));
+    if (bMenuDrawing || isVideo)
     {
+        CTexture* cache0_tex = textures_ps[0];
+        const char* cache0 = cache0_tex ? cache0_tex->cName.c_str() : "NULL";
+        GLuint exp_gl0 = cache0_tex ? cache0_tex->surface_get() : 0;
         unsigned int unit0 = dbg_GetBoundTexture(0);
         unsigned int unit1 = dbg_GetBoundTexture(1);
         GLint fbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
-        Msg("[DRAW_TIME] frame=%u shader=%s unit0=%u unit1=%u fbo=%u",
+        Msg("[DRAW_TIME] frame=%u shader=%s cache0=%s exp_gl0=%u unit0=%u unit1=%u fbo=%u",
             Device.dwFrame,
             (current_shader_name ? current_shader_name : "NULL"),
-            unit0, unit1, (unsigned int)fbo);
+            cache0, (unsigned int)exp_gl0, unit0, unit1, (unsigned int)fbo);
     }
 #ifdef XR_PLATFORM_WEB
     SetBaseVertex(0);

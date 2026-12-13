@@ -474,6 +474,8 @@ void CMainMenu::OnRender()
     if (m_Flags.test(flGameSaveScreenshot))
         return;
 
+    Msg("[PP_GATE] frame=%u b_shniaganeed_pp=%d", Device.dwFrame, b_shniaganeed_pp);
+
     GEnv.Render->RenderMenu();
     if (!OnRenderPPUI_query())
     {
