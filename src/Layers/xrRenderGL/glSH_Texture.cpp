@@ -87,6 +87,7 @@ void CTexture::apply_load(CBackend& cmd_list, u32 dwStage)
 
 void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
 {
+    CHK_GL(glActiveTexture(GL_TEXTURE0 + dwStage));
     if (!pTheora || !pSurface)
         return;
 
