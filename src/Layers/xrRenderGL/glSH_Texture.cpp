@@ -91,6 +91,8 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
     if (!pTheora || !pSurface)
         return;
 
+    glBindTexture(desc, pSurface);
+
     if (!pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual))
         return;
 
@@ -137,8 +139,6 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
     // Desktop GL uses GL_BGRA, matches CPU BGRA byte order.
     const GLenum format = GL_BGRA;
 #endif
-
-    glBindTexture(desc, pSurface);
 
     static u32 s_upload_count = 0;
     ++s_upload_count;
