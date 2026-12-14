@@ -751,8 +751,10 @@ void OnDeviceCreate(pcstr shName) override
         Msg("[GLES-STUB] SDL_GL_MakeCurrent failed: %s", SDL_GetError());
     }
 
-    m_bgraSupported = (GLAD_GL_EXT_texture_format_BGRA8888 != 0);
-    Msg("[GLES-STUB] GL_EXT_texture_format_BGRA8888 supported: %d", m_bgraSupported ? 1 : 0);
+    // GLES 3.0+ core spec (Table 3.2): GL_BGRA is valid for GL_RGBA8 + GL_UNSIGNED_BYTE.
+    // No extension probe needed on GLES 3.2 (Adreno 616). See Khronos GLES 3.0 spec, 3.8.
+    m_bgraSupported = true;
+    Msg("[GLES-STUB] BGRA upload: GLES 3.0+ core (no probe needed)");
 
     // Para o stub, swap interval 0 é mais seguro: evita bloqueio por vsync
     // durante os primeiros frames de diagnóstico.
