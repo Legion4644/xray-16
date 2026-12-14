@@ -523,6 +523,7 @@ class CGlesStubRender final : public IRender
     GLuint m_quad_program{};
     GLuint m_quad_vao{};
     GLuint m_quad_vbo{};
+    bool m_bgraSupported = false;
 
     void RequestQuit()
     {
@@ -749,6 +750,9 @@ void OnDeviceCreate(pcstr shName) override
     {
         Msg("[GLES-STUB] SDL_GL_MakeCurrent failed: %s", SDL_GetError());
     }
+
+    m_bgraSupported = (GLAD_GL_EXT_texture_format_BGRA8888 != 0);
+    Msg("[GLES-STUB] GL_EXT_texture_format_BGRA8888 supported: %d", m_bgraSupported ? 1 : 0);
 
     // Para o stub, swap interval 0 é mais seguro: evita bloqueio por vsync
     // durante os primeiros frames de diagnóstico.
@@ -995,7 +999,7 @@ void OnDeviceCreate(pcstr shName) override
     void ResourcesStoreNecessaryTextures() override {}
     void ResourcesDumpMemoryUsage() override {}
 
-    bool HWSupportsShaderYUV2RGB() override { return false; }
+    bool HWSupportsShaderYUV2RGB() override { return m_bgraSupported; }
 
     DeviceState GetDeviceState() override { return DeviceState::Normal; }
     bool GetForceGPU_REF() override { return false; }

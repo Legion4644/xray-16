@@ -125,20 +125,29 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
 
     const bool video_diag = strstr(Core.Params, "-video_diag") != nullptr;
 
-#if defined(__ANDROID__)
-    // Android GLES upload uses GL_RGBA. CPU path produces BGRA (color_rgba = ARGB in memory = BGRA bytes).
-    // Convert BGRA to RGBA with exactly one R<->B swap.
-    for (size_t idx = 0; idx < frame.size(); ++idx)
+if (pTheora->bShaderYUV2RGB)
     {
-        u32 px = frame[idx];
-        px = (px & 0xff00ff00u) | ((px & 0x00ff0000u) >> 16) | ((px & 0x000000ffu) << 16);
-        frame[idx] = px;
+        // GPU path: data packed as V,U,Y,A (little-endian). Requires GL_BGRA upload + .bgr shader.
+        const GLenum format = GL_BGRA;
+        // No R<->B swap needed for GPU path
     }
-    const GLenum format = GL_RGBA;
+    else
+    {
+        // CPU path: data is color_rgba(R,G,B,A) = ARGB in memory = BGRA bytes.
+#if defined(__ANDROID__)
+        // Android GLES: swap R<->B and upload as GL_RGBA
+        for (size_t idx = 0; idx < frame.size(); ++idx)
+        {
+            u32 px = frame[idx];
+            px = (px & 0xff00ff00u) | ((px & 0x00ff0000u) >> 16) | ((px & 0x000000ffu) << 16);
+            frame[idx] = px;
+        }
+        const GLenum format = GL_RGBA;
 #else
-    // Desktop GL uses GL_BGRA, matches CPU BGRA byte order.
-    const GLenum format = GL_BGRA;
+        // Desktop GL: upload as GL_BGRA (matches CPU BGRA byte order)
+        const GLenum format = GL_BGRA;
 #endif
+    }
 
     static u32 s_upload_count = 0;
     ++s_upload_count;
