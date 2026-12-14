@@ -76,6 +76,7 @@ public:
 
     CTheoraStream* GetRGBStream() const { return m_rgb; }
     CTheoraStream* GetAlphaStream() const { return m_alpha; }
+    bool IsShaderYUV2RGB() const { return bShaderYUV2RGB; }
 
     void GetTelemetry(TheoraTelemetry& out);
 };

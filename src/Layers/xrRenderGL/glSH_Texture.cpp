@@ -125,10 +125,11 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
 
     const bool video_diag = strstr(Core.Params, "-video_diag") != nullptr;
 
-if (pTheora->bShaderYUV2RGB)
+    GLenum format;
+    if (pTheora->IsShaderYUV2RGB())
     {
         // GPU path: data packed as V,U,Y,A (little-endian). Requires GL_BGRA upload + .bgr shader.
-        const GLenum format = GL_BGRA;
+        format = GL_BGRA;
         // No R<->B swap needed for GPU path
     }
     else
@@ -142,10 +143,10 @@ if (pTheora->bShaderYUV2RGB)
             px = (px & 0xff00ff00u) | ((px & 0x00ff0000u) >> 16) | ((px & 0x000000ffu) << 16);
             frame[idx] = px;
         }
-        const GLenum format = GL_RGBA;
+        format = GL_RGBA;
 #else
         // Desktop GL: upload as GL_BGRA (matches CPU BGRA byte order)
-        const GLenum format = GL_BGRA;
+        format = GL_BGRA;
 #endif
     }
 
