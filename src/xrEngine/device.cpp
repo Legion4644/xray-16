@@ -470,6 +470,32 @@ void CRenderDevice::FrameMove()
         dwTimeGlobal = TimerGlobal.GetElapsed_ms();
         dwTimeDelta = dwTimeGlobal - _old_global;
     }
+
+    if (psDeviceFlags.test(rsShowFPS))
+    {
+        static bool s_fps_meter_started = false;
+        static u32 s_fps_window_start_frame = 0;
+        static u32 s_fps_window_start_ms = 0;
+
+        if (!s_fps_meter_started)
+        {
+            s_fps_meter_started = true;
+            s_fps_window_start_frame = dwFrame;
+            s_fps_window_start_ms = dwTimeGlobal;
+        }
+        else if (dwTimeGlobal >= s_fps_window_start_ms + 1000)
+        {
+            const u32 elapsed = dwTimeGlobal - s_fps_window_start_ms;
+            const u32 frames = dwFrame - s_fps_window_start_frame;
+            const float fps = elapsed ? (float(frames) * 1000.0f / float(elapsed)) : 0.0f;
+
+            Msg("[FPSMETER] frame=%u avg_fps=%.2f window_ms=%u frames_in_window=%u ema_fps=%.2f",
+                dwFrame, fps, elapsed, frames, stats.fFPS);
+
+            s_fps_window_start_frame = dwFrame;
+            s_fps_window_start_ms = dwTimeGlobal;
+        }
+    }
     ImGui::GetIO().DeltaTime = fTimeDeltaReal;
 
     m_imgui_render->Frame();
