@@ -266,6 +266,9 @@ void CRenderDevice::ProcessFrame()
         return;
 
     const u64 frameStartTime = TimerGlobal.GetElapsed_ms();
+    const bool phase_meter_enabled = psDeviceFlags.test(rsShowFPS) || (strstr(Core.Params, "-phase_meter") != nullptr);
+    if (phase_meter_enabled)
+        g_bEnableStatGather = true;
 
     FrameMove();
 
@@ -286,6 +289,43 @@ void CRenderDevice::ProcessFrame()
 
     const u64 frameEndTime = TimerGlobal.GetElapsed_ms();
     const u64 frameTime = frameEndTime - frameStartTime;
+    if (phase_meter_enabled)
+    {
+        static u32 s_phase_window_start_ms = 0;
+        static u32 s_phase_frames = 0;
+        static double s_phase_total_ms = 0.0;
+        static double s_phase_seqframe_ms = 0.0;
+        static double s_phase_dorender_ms = 0.0;
+
+        const double seqframe_ms = std::chrono::duration_cast<std::chrono::microseconds>(stats.EngineTotal.accum).count() / 1000.0;
+        const double dorender_ms = std::chrono::duration_cast<std::chrono::microseconds>(stats.RenderTotal.accum).count() / 1000.0;
+
+        if (s_phase_window_start_ms == 0)
+            s_phase_window_start_ms = frameEndTime;
+
+        ++s_phase_frames;
+        s_phase_total_ms += double(frameTime);
+        s_phase_seqframe_ms += seqframe_ms;
+        s_phase_dorender_ms += dorender_ms;
+
+        const u32 elapsed = frameEndTime - s_phase_window_start_ms;
+        if (elapsed >= 1000 && s_phase_frames > 0)
+        {
+            const double total_avg = s_phase_total_ms / double(s_phase_frames);
+            const double seqframe_avg = s_phase_seqframe_ms / double(s_phase_frames);
+            const double dorender_avg = s_phase_dorender_ms / double(s_phase_frames);
+            const double rest_avg = total_avg - seqframe_avg - dorender_avg;
+
+            Msg("[PHASEMS] frames=%u elapsed_ms=%u total_ms=%.2f seqframe_ms=%.2f dorender_ms=%.2f rest_ms=%.2f",
+                s_phase_frames, elapsed, total_avg, seqframe_avg, dorender_avg, rest_avg);
+
+            s_phase_window_start_ms = frameEndTime;
+            s_phase_frames = 0;
+            s_phase_total_ms = 0.0;
+            s_phase_seqframe_ms = 0.0;
+            s_phase_dorender_ms = 0.0;
+        }
+    }
 
     u32 updateDelta = 1000 / ps_fps_limit;
 
