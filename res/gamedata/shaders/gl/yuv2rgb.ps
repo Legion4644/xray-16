@@ -6,7 +6,7 @@ layout(location = TEXCOORD0) in float2 uv;
 
 void main()
 {
-	float3	YUV	= tex2D	(s_base, uv).bgr;
+       float3  YUV     = tex2D (s_base, uv).rgb;
 
 	float	Y	= YUV.z;
 	float	U	= YUV.y;

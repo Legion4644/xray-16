@@ -128,8 +128,8 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
     GLenum format;
     if (pTheora->IsShaderYUV2RGB())
     {
-        // GPU path: data packed as V,U,Y,A (little-endian). Requires GL_BGRA upload + .bgr shader.
-        format = GL_BGRA;
+        // GPU path: data packed as V,U,Y,A (little-endian). Use GL_RGBA upload; shader reads .rgb.
+        format = GL_RGBA;
         // No R<->B swap needed for GPU path
     }
     else
