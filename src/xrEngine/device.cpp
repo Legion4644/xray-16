@@ -233,21 +233,51 @@ void CRenderDevice::DoRender()
     CStatTimer renderTotalReal;
     renderTotalReal.FrameStart();
     renderTotalReal.Begin();
+    const bool sub_meter_enabled = psDeviceFlags.test(rsShowFPS) || (strstr(Core.Params, "-phase_meter") != nullptr);
+    static u32 s_sub_window_start_ms = 0;
+    static u32 s_sub_frames = 0;
+    static double s_sub_seq_sum = 0.0;
+    static double s_sub_mid_sum = 0.0;
+    static double s_sub_tail_sum = 0.0;
+    std::chrono::steady_clock::time_point sub_last{};
+    bool sub_ran = false;
+    const u32 sub_frame_now_ms = static_cast<u32>(TimerGlobal.GetElapsed_ms());
+    if (sub_meter_enabled)
+        sub_last = std::chrono::steady_clock::now();
     if (b_is_Active && RenderBegin())
     {
         {
             ZoneScopedN("Render process");
             seqRender.Process(); // all rendering is done here
+            if (sub_meter_enabled)
+            {
+                const auto sub_now = std::chrono::steady_clock::now();
+                s_sub_seq_sum += std::chrono::duration<double, std::milli>(sub_now - sub_last).count();
+                sub_last = sub_now;
+            }
         }
 
         CalcFrameStats();
         Statistic->Show();
+        if (sub_meter_enabled)
+        {
+            const auto sub_now = std::chrono::steady_clock::now();
+            s_sub_mid_sum += std::chrono::duration<double, std::milli>(sub_now - sub_last).count();
+            sub_last = sub_now;
+        }
 
         if (!strstr(Core.Params, "-no_imgui")) ImGui::Render();
         if (!strstr(Core.Params, "-no_imgui")) m_imgui_render->Render(ImGui::GetDrawData());
         UpdateViewports();
 
         RenderEnd(); // Present goes here
+        if (sub_meter_enabled)
+        {
+            const auto sub_now = std::chrono::steady_clock::now();
+            s_sub_tail_sum += std::chrono::duration<double, std::milli>(sub_now - sub_last).count();
+            sub_last = sub_now;
+            sub_ran = true;
+        }
     }
     else
     {
@@ -256,6 +286,31 @@ void CRenderDevice::DoRender()
     renderTotalReal.End();
     renderTotalReal.FrameEnd();
     stats.RenderTotal.accum = renderTotalReal.accum;
+    if (sub_meter_enabled && sub_ran)
+    {
+        if (s_sub_frames == 0)
+            s_sub_window_start_ms = sub_frame_now_ms;
+
+        ++s_sub_frames;
+
+        const u32 sub_elapsed_ms = sub_frame_now_ms - s_sub_window_start_ms;
+        if (sub_elapsed_ms >= 1000 && s_sub_frames > 0)
+        {
+            const double seq_avg = s_sub_seq_sum / double(s_sub_frames);
+            const double mid_avg = s_sub_mid_sum / double(s_sub_frames);
+            const double tail_avg = s_sub_tail_sum / double(s_sub_frames);
+            const double sum_avg = seq_avg + mid_avg + tail_avg;
+
+            Msg("[SUBMS] frames=%u elapsed_ms=%u seq_ms=%.2f mid_ms=%.2f tail_ms=%.2f sum_ms=%.2f",
+                s_sub_frames, sub_elapsed_ms, seq_avg, mid_avg, tail_avg, sum_avg);
+
+            s_sub_window_start_ms = sub_frame_now_ms;
+            s_sub_frames = 0;
+            s_sub_seq_sum = 0.0;
+            s_sub_mid_sum = 0.0;
+            s_sub_tail_sum = 0.0;
+        }
+    }
 }
 
 void CRenderDevice::ProcessFrame()
