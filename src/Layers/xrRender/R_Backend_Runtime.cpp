@@ -1,6 +1,10 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#ifndef XR_HOT_GL_PROBES
+#define XR_HOT_GL_PROBES 0
+#endif
+
 #include "LightTrack.h"
 #include "xrEngine/IRenderable.h"
 
@@ -220,6 +224,8 @@ void CBackend::set_Textures(STextureList* textures_list)
 
                 if (load_surf)
                 {
+#if XR_HOT_GL_PROBES
+
                     CTexture* ps0_before = textures_ps[load_id];
                     unsigned int glunit0 = dbg_GetBoundTexture(load_id);
                     bool skip = (textures_ps[load_id] == load_surf) && !(load_surf && (load_surf->last_slice != load_surf->curr_slice));
@@ -237,6 +243,7 @@ void CBackend::set_Textures(STextureList* textures_list)
                     {
                         PGO(Msg("PGO:tex%d:%s", load_id, load_surf->cName.c_str()));
                     }
+#endif // XR_HOT_GL_PROBES
                     load_surf->bind(*this, load_id);
                     //load_surf->Apply(load_id);
                     load_surf->last_slice = load_surf->curr_slice;

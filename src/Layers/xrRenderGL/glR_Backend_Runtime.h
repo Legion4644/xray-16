@@ -1,6 +1,10 @@
 #pragma once
 
 #include "glStateUtils.h"
+
+#ifndef XR_HOT_GL_PROBES
+#define XR_HOT_GL_PROBES 0
+#endif
 #include "../../xrCore/xrCore.h"
 #include <cstdio>
 #include <cerrno>
@@ -613,6 +617,7 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV,
     stat.render.verts += countV;
     stat.render.polys += PC;
     constants.flush();
+#if XR_HOT_GL_PROBES
     bool isVideo = (textures_ps[0] && strstr(textures_ps[0]->cName.c_str(), "video_"));
     if (bMenuDrawing || isVideo)
     {
@@ -628,6 +633,7 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV,
             (current_shader_name ? current_shader_name : "NULL"),
             cache0, (unsigned int)exp_gl0, unit0, unit1, (unsigned int)fbo);
     }
+#endif // XR_HOT_GL_PROBES
 #ifdef XR_PLATFORM_WEB
     DrawIndexedBaseVertex(Topology, iIndexCount, startI, baseV);
 #else
@@ -645,6 +651,7 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC)
     stat.render.verts += iIndexCount;
     stat.render.polys += PC;
     constants.flush();
+#if XR_HOT_GL_PROBES
     bool isVideo = (textures_ps[0] && strstr(textures_ps[0]->cName.c_str(), "video_"));
     if (bMenuDrawing || isVideo)
     {
@@ -660,6 +667,7 @@ ICF void CBackend::Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC)
             (current_shader_name ? current_shader_name : "NULL"),
             cache0, (unsigned int)exp_gl0, unit0, unit1, (unsigned int)fbo);
     }
+#endif // XR_HOT_GL_PROBES
 #ifdef XR_PLATFORM_WEB
     SetBaseVertex(0);
 #endif

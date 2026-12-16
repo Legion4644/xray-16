@@ -134,6 +134,7 @@ IC void CBackend::set_Pass(SPass* P)
 #endif
     }
     set_Constants(P->constants);
+#if XR_HOT_GL_PROBES
     if (P->T)
     {
         CTexture* stage0_in = nullptr;
@@ -157,6 +158,7 @@ IC void CBackend::set_Pass(SPass* P)
                 glunit0);
         }
     }
+#endif // XR_HOT_GL_PROBES
     set_Textures(P->T);
     set_Matrices(P->M);
 }
