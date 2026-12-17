@@ -20,10 +20,36 @@ extern void pixelread_dump_postcombine(unsigned int, int, int);
 
 #include "Layers/xrRender/FBasicVisual.h"
 
+#include <chrono>
+
+#ifndef XR_MENU_PHASE_PROBES
+#   define XR_MENU_PHASE_PROBES 1
+#endif
+
 namespace xray::render::RENDER_NAMESPACE
 {
 void CRender::RenderMenu()
 {
+#if XR_MENU_PHASE_PROBES
+    static bool s_menu_win_init = false;
+    static std::chrono::steady_clock::time_point s_menu_win_start{};
+    static u32 s_menu_frames = 0;
+    static double s_menu_ui_sum = 0.0;
+    static double s_menu_pp_sum = 0.0;
+    static double s_menu_comp_sum = 0.0;
+    static double s_menu_total_sum = 0.0;
+    static u32 s_menu_calls_sum = 0;
+    static u32 s_menu_verts_sum = 0;
+    static u32 s_menu_tex_sum = 0;
+    static u32 s_menu_rt_sum = 0;
+    static u32 s_menu_state_sum = 0;
+    const auto menu_t0 = std::chrono::steady_clock::now();
+    const u32 menu_c0 = RCache.stat.render.calls;
+    const u32 menu_v0 = RCache.stat.render.verts;
+    const u32 menu_tb0 = RCache.stat.textures;
+    const u32 menu_rt0 = RCache.stat.target_rt;
+    const u32 menu_st0 = RCache.stat.states;
+#endif
 #if defined(USE_DX11)
     TracyD3D11Zone(HW.profiler_ctx, "render_menu");
 #endif
@@ -63,6 +89,9 @@ void CRender::RenderMenu()
         Target->u_setrt(RCache, Target->rt_Generic_0, nullptr, nullptr, Target->rt_Base_Depth); // LDR RT
         g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
     }
+#if XR_MENU_PHASE_PROBES
+    const auto menu_t1 = std::chrono::steady_clock::now();
+#endif
 #if GL_MENU_DIAG
     Msg("[GL_MENU_DIAG] After Main Render u_setrt: FBO bound check in GL backend");
 #endif
@@ -72,6 +101,9 @@ void CRender::RenderMenu()
         RCache.ClearRT(Target->rt_Generic_1, color_rgba(127, 127, 0, 127));
         g_pGamePersistent->OnRenderPPUI_PP(); // PP-UI
     }
+#if XR_MENU_PHASE_PROBES
+    const auto menu_t2 = std::chrono::steady_clock::now();
+#endif
 #if GL_MENU_DIAG
     Msg("[GL_MENU_DIAG] After Distort u_setrt: FBO bound check in GL backend");
 #endif
@@ -152,6 +184,42 @@ void CRender::RenderMenu()
     Msg("[GL_MENU_DIAG] RenderMenu: END (draw call issued)");
 #endif
     RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+#if XR_MENU_PHASE_PROBES
+    const auto menu_t3 = std::chrono::steady_clock::now();
+    const u32 menu_c1 = RCache.stat.render.calls;
+    const u32 menu_v1 = RCache.stat.render.verts;
+    const u32 menu_tb1 = RCache.stat.textures;
+    const u32 menu_rt1 = RCache.stat.target_rt;
+    const u32 menu_st1 = RCache.stat.states;
+    const double menu_ui_ms = std::chrono::duration<double, std::milli>(menu_t1 - menu_t0).count();
+    const double menu_pp_ms = std::chrono::duration<double, std::milli>(menu_t2 - menu_t1).count();
+    const double menu_comp_ms = std::chrono::duration<double, std::milli>(menu_t3 - menu_t2).count();
+    const double menu_total_ms = std::chrono::duration<double, std::milli>(menu_t3 - menu_t0).count();
+    if (!s_menu_win_init) { s_menu_win_start = menu_t0; s_menu_win_init = true; }
+    ++s_menu_frames;
+    s_menu_ui_sum += menu_ui_ms;
+    s_menu_pp_sum += menu_pp_ms;
+    s_menu_comp_sum += menu_comp_ms;
+    s_menu_total_sum += menu_total_ms;
+    s_menu_calls_sum += (menu_c1 - menu_c0);
+    s_menu_verts_sum += (menu_v1 - menu_v0);
+    s_menu_tex_sum += (menu_tb1 - menu_tb0);
+    s_menu_rt_sum += (menu_rt1 - menu_rt0);
+    s_menu_state_sum += (menu_st1 - menu_st0);
+    const u32 menu_elapsed_ms = (u32)std::chrono::duration_cast<std::chrono::milliseconds>(menu_t0 - s_menu_win_start).count();
+    if (menu_elapsed_ms >= 1000 && s_menu_frames > 0) {
+        const double mf = (double)s_menu_frames;
+        Msg("[MENU_MS] frames=%u elapsed_ms=%u ui_ms=%.2f pp_ms=%.2f comp_ms=%.2f total_ms=%.2f menu_draws=%.1f menu_verts=%.1f texbinds=%.1f setrt=%.1f statechg=%.1f",
+            s_menu_frames, menu_elapsed_ms,
+            s_menu_ui_sum / mf, s_menu_pp_sum / mf, s_menu_comp_sum / mf, s_menu_total_sum / mf,
+            (double)s_menu_calls_sum / mf, (double)s_menu_verts_sum / mf,
+            (double)s_menu_tex_sum / mf, (double)s_menu_rt_sum / mf, (double)s_menu_state_sum / mf);
+        s_menu_win_start = menu_t0;
+        s_menu_frames = 0;
+        s_menu_ui_sum = 0.0; s_menu_pp_sum = 0.0; s_menu_comp_sum = 0.0; s_menu_total_sum = 0.0;
+        s_menu_calls_sum = 0; s_menu_verts_sum = 0; s_menu_tex_sum = 0; s_menu_rt_sum = 0; s_menu_state_sum = 0;
+    }
+#endif
     RCache.set_MenuDrawing(false);
 }
 
