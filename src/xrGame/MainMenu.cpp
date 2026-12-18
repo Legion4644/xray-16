@@ -485,7 +485,9 @@ void CMainMenu::OnRender()
     GEnv.Render->RenderMenu();
     if (!OnRenderPPUI_query())
     {
+        GEnv.UIRender->BeginStaticBatch();
         DoRenderDialogs();
+        GEnv.UIRender->EndStaticBatch();
         UI().RenderFont();
     }
 }
@@ -520,7 +522,9 @@ void CMainMenu::OnRenderPPUI_main()
 
     if (OnRenderPPUI_query())
     {
+        GEnv.UIRender->BeginStaticBatch();
         DoRenderDialogs();
+        GEnv.UIRender->EndStaticBatch();
 #if XR_UI_PHASE_PROBES
     t2 = std::chrono::steady_clock::now();
 #endif
