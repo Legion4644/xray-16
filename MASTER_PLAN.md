@@ -884,3 +884,28 @@ PISO DE SEGURANCA: B3 = visual completo, dialogs_ms ~22 ms. Rollback garantido p
 
 ### Proximo problema unico
 - Versionar este bloco (commit + push) -> entao aplicar B5.2 -> registrar B5.2 -> commit/push da bala com rastro junto.
+
+## [2026-12-19] Bloco B5.2 — APLICADA LOCALMENTE (nao commitada, nao buildeada)
+FOCO (1 problema): corrigir a corrupcao visual de statics da B5 sem perder o ganho de dialogs_ms (~22->~14).
+CAUSA (hipotese forte, alvo PROVADO por auditorias 1-6): LOCKFLAGS_APPEND do caminho nao-WEB (Android) sem bit de invalidacao -> glMapBufferRange grande do batch em UNSYNCHRONIZED sem invalidate -> aliasing de vertex data.
+
+### Mudanca aplicada (1 linha, reversivel)
+- Arquivo: src/Layers/xrRenderGL/glBufferUtils.cpp, linha 22 (bloco #else, caminho Android/n nao-WEB).
+- Antes: LOCKFLAGS_APPEND = GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT, // TODO...
+- Depois: LOCKFLAGS_APPEND = GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT, // align with WEB append path; avoids unsynchronized aliasing on mobile GLES
+- Efeito: alinha o append nao-WEB com o append WEB (que ja tem INVALIDATE_RANGE). Nao descarta buffer inteiro (evita rasgar legacy in-flight, diferentemente do Vertex.Flush/INVALIDATE_BUFFER rejeitado); mantem ring buffer via Lock/Unlock (evita bypass de mPosition privado, diferentemente do glBufferSubData puro rejeitado).
+- Backup: src/Layers/xrRenderGL/glBufferUtils.cpp.bak_b52. Reverter: cp esse backup sobre o arquivo.
+- Validacao local: diff = 1 remocao + 1 insercao; FLUSH_line21=1, WEB_append_line16=1, Map_glMapBufferRange=2 (cirurgico, so a linha 22 mudou).
+
+### Estado
+- APLICADA LOCALMENTE. NAO commitada, NAO pusheada, NAO buildeada, NAO medida.
+- Proximo passo: commit do rastro B5.2 (torna a mudanca persistente no git) -> push -> build -> medir com GATEs + 3 prints.
+
+### Teste falsificavel (o que o log da build vai dizer)
+- Se bugs de static sumirem (caption, botao cinza, imagem de tubos invadindo, painel atravessando, faixa preta) E dialogs_ms continuar ~14 -> aliasing confirmado e ganho preservado.
+- Se bugs persistirem -> hipotese falsificada; pivo merge-off / flush-por-dialog / rollback, um por vez, piso B3 embaixo.
+- Se dialogs_ms piorar muito (discard caro) -> aliasing era causa mas o custo de invalidate range comeu ganho; avaliar INVALIDATE_RANGE so no batch vs global.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- Rastro B1-B5 + auditorias ja persistente no git (commit d913f03a2, MASTER_PLAN.md tracked).
