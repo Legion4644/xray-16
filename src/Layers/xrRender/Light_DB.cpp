@@ -1,4 +1,6 @@
+#include "Layers/xrRenderGL/glLightDiag.h"
 #include "stdafx.h"
+#include "Layers/xrRenderGL/glLightDiag.h"
 #include "Common/_d3d_extensions.h"
 #include "Common/LevelStructure.hpp"
 #include "xrEngine/IGame_Persistent.h"
@@ -151,6 +153,7 @@ void CLight_DB::add_light(light* L)
         return;
     L->frame_render = Device.dwFrame;
 #if RENDER == R_R1
+    LightDiag::LogLightStatic(L->flags.bStatic, L->flags.bShadow);
     if (L->flags.bStatic)
     {
         if (!RImplementation.o.ffp || ps_r1_flags.test(R1FLAG_FFP_LIGHTMAPS))
@@ -163,6 +166,8 @@ void CLight_DB::add_light(light* L)
         L->flags.bShadow = FALSE;
     if (L->flags.bStatic && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS))
         return;
+        LightDiag::LogLightStatic(L->flags.bStatic, L->flags.bShadow);
+    LightDiag::LogLightStatic(L->flags.bStatic, L->flags.bShadow);
     L->Export(package);
 #endif
 }

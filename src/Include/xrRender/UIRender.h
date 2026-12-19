@@ -46,6 +46,7 @@ public:
 
     virtual void SetShader(IUIShader& shader) = 0;
     virtual void SetAlphaRef(int aref) = 0;
+    virtual void ResetTextureStage(u32 stage) = 0;
     //.	virtual void StartTriList(u32 iMaxVerts) = 0;
     //.	virtual void FlushTriList() = 0;
     //.	virtual void StartTriFan(u32 iMaxVerts) = 0;
@@ -70,6 +71,11 @@ public:
 
     virtual void CacheSetXformWorld(const Fmatrix& M) = 0;
     virtual void CacheSetCullMode(CullMode) = 0;
+    // --- Build 5 static batching (non-pure, default no-op) ---
+    virtual void BeginStaticBatch() {}
+    virtual void EndStaticBatch() {}
+    virtual void BeginStaticPrimitive() {}
+    virtual bool IsStaticBatching() const { return false; }
 };
 
 #endif //	UIRender_included

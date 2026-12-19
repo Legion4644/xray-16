@@ -14,7 +14,6 @@ if (ANDROID)
         android_bootstrap.cpp
         android_bootstrap.h
         android_gles_renderer.cpp
-        android_gles_renderer.h
     )
 endif()
 
@@ -46,7 +45,7 @@ target_link_libraries(xr_3da
     xrCore
     xrAPI
     xrEngine
-    $<$<NOT:$<BOOL:${ANDROID}>>:xrRender_GL>
+    xrRender_GL
     xrGame
     $<$<BOOL:${ANDROID}>:SDL2::SDL2>
     $<$<BOOL:${ANDROID}>:log>
@@ -56,6 +55,12 @@ target_link_libraries(xr_3da
     $<$<BOOL:${ANDROID}>:OpenSLES>
     $<$<BOOL:${ANDROID}>:z>
 )
+
+if (ANDROID)
+    target_compile_definitions(xr_3da PRIVATE XR_ANDROID_GLRENDER)
+endif()
+
+
 
 if (NOT ANDROID)
     set_target_properties(xr_3da PROPERTIES

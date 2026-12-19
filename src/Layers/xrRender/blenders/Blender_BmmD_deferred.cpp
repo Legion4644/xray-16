@@ -141,7 +141,7 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 	case SE_R2_NORMAL_HQ: 		// deffer
 		uber_deffer		(C, true,	"impl","impl",false,oT2_Name[0]?oT2_Name:0,true);
 		C.r_Sampler		("s_mask",	mask);
-		C.r_Sampler		("s_lmap",	C.L_textures[1]);
+		C.r_Sampler("s_lmap", C.L_textures[1], false, D3DTADDRESS_CLAMP);
 
 		C.r_Sampler		("s_dt_r",	oR_Name,	false,	D3DTADDRESS_WRAP,	D3DTEXF_ANISOTROPIC,D3DTEXF_LINEAR,	D3DTEXF_ANISOTROPIC);
 		C.r_Sampler		("s_dt_g",	oG_Name,	false,	D3DTADDRESS_WRAP,	D3DTEXF_ANISOTROPIC,D3DTEXF_LINEAR,	D3DTEXF_ANISOTROPIC);
@@ -169,7 +169,7 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 	case SE_R2_NORMAL_LQ: 		// deffer
 		uber_deffer		(C, false,	"base","impl",false,oT2_Name[0]?oT2_Name:0,true);
 
-		C.r_Sampler		("s_lmap",	C.L_textures[1]);
+		C.r_Sampler("s_lmap", C.L_textures[1], false, D3DTADDRESS_CLAMP);
 
 		C.r_Stencil		( TRUE,D3DCMP_ALWAYS,0xff,0x7f,D3DSTENCILOP_KEEP,D3DSTENCILOP_REPLACE,D3DSTENCILOP_KEEP);
 		C.r_StencilRef	(0x01);

@@ -1,5 +1,17 @@
 #include "stdafx.h"
 
+#if defined(XRAY_PIXELREAD_DEBUG)
+extern void pixelread_dump_precombine(unsigned int, int, int);
+extern void pixelread_dump_postcombine(unsigned int, int, int);
+#endif
+
+// Temporary diagnostics for GL menu rendering
+#if defined(USE_OGL)
+#   define GL_MENU_DIAG 1
+#else
+#   define GL_MENU_DIAG 0
+#endif
+
 #include "xrCore/Threading/TaskManager.hpp"
 
 #include "xrEngine/IGame_Persistent.h"
@@ -8,14 +20,65 @@
 
 #include "Layers/xrRender/FBasicVisual.h"
 
+#include <chrono>
+
+#ifndef XR_MENU_PHASE_PROBES
+#   define XR_MENU_PHASE_PROBES 1
+#endif
+
 namespace xray::render::RENDER_NAMESPACE
 {
 void CRender::RenderMenu()
 {
+#if XR_MENU_PHASE_PROBES
+    static bool s_menu_win_init = false;
+    static std::chrono::steady_clock::time_point s_menu_win_start{};
+    static u32 s_menu_frames = 0;
+    static double s_menu_ui_sum = 0.0;
+    static double s_menu_pp_sum = 0.0;
+    static double s_menu_comp_sum = 0.0;
+    static double s_menu_total_sum = 0.0;
+    static u32 s_menu_calls_sum = 0;
+    static u32 s_menu_verts_sum = 0;
+    static u32 s_menu_tex_sum = 0;
+    static u32 s_menu_rt_sum = 0;
+    static u32 s_menu_state_sum = 0;
+    const auto menu_t0 = std::chrono::steady_clock::now();
+    const u32 menu_c0 = RCache.stat.render.calls;
+    const u32 menu_v0 = RCache.stat.render.verts;
+    const u32 menu_tb0 = RCache.stat.textures;
+    const u32 menu_rt0 = RCache.stat.target_rt;
+    const u32 menu_st0 = RCache.stat.states;
+#endif
 #if defined(USE_DX11)
     TracyD3D11Zone(HW.profiler_ctx, "render_menu");
 #endif
     PIX_EVENT(render_menu);
+
+    RCache.set_MenuDrawing(true);
+
+#if GL_MENU_DIAG
+    // --- RenderMenu entry diagnostics ---
+    Msg("[GL_MENU_DIAG] RenderMenu: START");
+    Msg("[GL_MENU_DIAG]   rt_Generic_0: %s (surf=%u)",
+        Target->rt_Generic_0 ? "valid" : "NULL",
+        Target->rt_Generic_0 ? Target->rt_Generic_0->pRT : 0);
+    Msg("[GL_MENU_DIAG]   rt_Generic_1: %s (surf=%u)",
+        Target->rt_Generic_1 ? "valid" : "NULL",
+        Target->rt_Generic_1 ? Target->rt_Generic_1->pRT : 0);
+    Msg("[GL_MENU_DIAG]   rt_Base_Depth: %s (surf=%u)",
+        Target->rt_Base_Depth ? "valid" : "NULL",
+        Target->rt_Base_Depth ? Target->rt_Base_Depth->pZRT : 0);
+    Msg("[GL_MENU_DIAG]   s_menu: %s",
+        Target->s_menu ? "loaded" : "NULL");
+    Msg("[GL_MENU_DIAG]   g_menu: %s (vb_stride=%u)",
+        Target->g_menu ? "created" : "NULL",
+        Target->g_menu ? Target->g_menu->vb_stride : 0);
+    Msg("[GL_MENU_DIAG]   get_base_rt(): %u", Target->get_base_rt());
+    Msg("[GL_MENU_DIAG]   get_base_zb(): %u", Target->get_base_zb());
+    Msg("[GL_MENU_DIAG]   Device.dwWidth=%u, dwHeight=%u", Device.dwWidth, Device.dwHeight);
+#endif
+
     //	Globals
     RCache.set_CullMode(CULL_CCW);
     RCache.set_Stencil(FALSE);
@@ -26,17 +89,62 @@ void CRender::RenderMenu()
         Target->u_setrt(RCache, Target->rt_Generic_0, nullptr, nullptr, Target->rt_Base_Depth); // LDR RT
         g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
     }
+#if XR_MENU_PHASE_PROBES
+    const auto menu_t1 = std::chrono::steady_clock::now();
+#endif
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] After Main Render u_setrt: FBO bound check in GL backend");
+#endif
     // Distort
     {
         Target->u_setrt(RCache, Target->rt_Generic_1, nullptr, nullptr, Target->rt_Base_Depth); // Now RT is a distortion mask
         RCache.ClearRT(Target->rt_Generic_1, color_rgba(127, 127, 0, 127));
         g_pGamePersistent->OnRenderPPUI_PP(); // PP-UI
     }
+#if XR_MENU_PHASE_PROBES
+    const auto menu_t2 = std::chrono::steady_clock::now();
+#endif
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] After Distort u_setrt: FBO bound check in GL backend");
+#endif
+
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] Before Actual Display u_setrt(base_rt, base_zb)");
+#endif
+
+    // [GL_MENU_DIAG] Ensure g_menu is valid for GL (lazy fix after CRenderTarget construction)
+#if defined(USE_OGL)
+    Target->ensure_g_menu_valid();
+#endif
 
     // Actual Display
     Target->u_setrt(RCache, Device.dwWidth, Device.dwHeight, Target->get_base_rt(), 0, 0, Target->get_base_zb());
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] After Actual Display u_setrt: FBO bound check in GL backend");
+#endif
     RCache.set_Shader(Target->s_menu);
     RCache.set_Geometry(Target->g_menu);
+    if (Target->s_menu && Target->s_menu->E[0] && !Target->s_menu->E[0]->passes.empty())
+    {
+        ref_pass p = Target->s_menu->E[0]->passes[0];
+        if (p && p->T)
+        {
+            CTexture* stage0_tex = nullptr;
+            for (u32 i = 0; i < p->T->size(); ++i)
+            {
+                if ((*p->T)[i].first == 0)
+                {
+                    stage0_tex = (*p->T)[i].second._get();
+                    break;
+                }
+            }
+            Msg("[COMPOSITE] frame=%u s_menu=%p T_sz=%d stage0_tex=%p(%s) rt_G0=%p rt_G1=%p base=%p",
+                Device.dwFrame, (void*)(Target->s_menu._get()), p->T ? (int)p->T->size() : 0,
+                (void*)stage0_tex, stage0_tex ? stage0_tex->cName.c_str() : "NULL",
+                (void*)Target->rt_Generic_0._get(), (void*)Target->rt_Generic_1._get(),
+                (void*)Target->get_base_rt());
+        }
+    }
 
     Fvector2 p0, p1;
     u32 Offset;
@@ -59,6 +167,7 @@ void CRender::RenderMenu()
     pv->set(float(_w + EPS), EPS, d_Z, d_W, C, p1.x, p0.y);
     pv++;
 #elif defined(USE_OGL)
+    // Note: GL vertex winding order differs from D3D (see original code)
     pv->set(EPS, EPS, d_Z, d_W, C, p0.x, p0.y);
     pv++;
     pv->set(EPS, float(_h + EPS), d_Z, d_W, C, p0.x, p1.y);
@@ -71,7 +180,47 @@ void CRender::RenderMenu()
 #   error No graphics API selected or enabled!
 #endif
     RImplementation.Vertex.Unlock(4, Target->g_menu->vb_stride);
+#if GL_MENU_DIAG
+    Msg("[GL_MENU_DIAG] RenderMenu: END (draw call issued)");
+#endif
     RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+#if XR_MENU_PHASE_PROBES
+    const auto menu_t3 = std::chrono::steady_clock::now();
+    const u32 menu_c1 = RCache.stat.render.calls;
+    const u32 menu_v1 = RCache.stat.render.verts;
+    const u32 menu_tb1 = RCache.stat.textures;
+    const u32 menu_rt1 = RCache.stat.target_rt;
+    const u32 menu_st1 = RCache.stat.states;
+    const double menu_ui_ms = std::chrono::duration<double, std::milli>(menu_t1 - menu_t0).count();
+    const double menu_pp_ms = std::chrono::duration<double, std::milli>(menu_t2 - menu_t1).count();
+    const double menu_comp_ms = std::chrono::duration<double, std::milli>(menu_t3 - menu_t2).count();
+    const double menu_total_ms = std::chrono::duration<double, std::milli>(menu_t3 - menu_t0).count();
+    if (!s_menu_win_init) { s_menu_win_start = menu_t0; s_menu_win_init = true; }
+    ++s_menu_frames;
+    s_menu_ui_sum += menu_ui_ms;
+    s_menu_pp_sum += menu_pp_ms;
+    s_menu_comp_sum += menu_comp_ms;
+    s_menu_total_sum += menu_total_ms;
+    s_menu_calls_sum += (menu_c1 - menu_c0);
+    s_menu_verts_sum += (menu_v1 - menu_v0);
+    s_menu_tex_sum += (menu_tb1 - menu_tb0);
+    s_menu_rt_sum += (menu_rt1 - menu_rt0);
+    s_menu_state_sum += (menu_st1 - menu_st0);
+    const u32 menu_elapsed_ms = (u32)std::chrono::duration_cast<std::chrono::milliseconds>(menu_t0 - s_menu_win_start).count();
+    if (menu_elapsed_ms >= 1000 && s_menu_frames > 0) {
+        const double mf = (double)s_menu_frames;
+        Msg("[MENU_MS] frames=%u elapsed_ms=%u ui_ms=%.2f pp_ms=%.2f comp_ms=%.2f total_ms=%.2f menu_draws=%.1f menu_verts=%.1f texbinds=%.1f setrt=%.1f statechg=%.1f",
+            s_menu_frames, menu_elapsed_ms,
+            s_menu_ui_sum / mf, s_menu_pp_sum / mf, s_menu_comp_sum / mf, s_menu_total_sum / mf,
+            (double)s_menu_calls_sum / mf, (double)s_menu_verts_sum / mf,
+            (double)s_menu_tex_sum / mf, (double)s_menu_rt_sum / mf, (double)s_menu_state_sum / mf);
+        s_menu_win_start = menu_t0;
+        s_menu_frames = 0;
+        s_menu_ui_sum = 0.0; s_menu_pp_sum = 0.0; s_menu_comp_sum = 0.0; s_menu_total_sum = 0.0;
+        s_menu_calls_sum = 0; s_menu_verts_sum = 0; s_menu_tex_sum = 0; s_menu_rt_sum = 0; s_menu_state_sum = 0;
+    }
+#endif
+    RCache.set_MenuDrawing(false);
 }
 
 extern u32 g_r;
@@ -378,7 +527,13 @@ void CRender::Render()
     // Postprocess
     {
         PIX_EVENT(DEFER_LIGHT_COMBINE);
+#if defined(XRAY_PIXELREAD_DEBUG)
+        pixelread_dump_precombine(Target->get_base_rt(), Device.dwWidth, Device.dwHeight);
+#endif
         Target->phase_combine();
+#if defined(XRAY_PIXELREAD_DEBUG)
+        pixelread_dump_postcombine(Target->get_base_rt(), Device.dwWidth, Device.dwHeight);
+#endif
     }
 
     VERIFY(dsgraph.mapDistort.empty());

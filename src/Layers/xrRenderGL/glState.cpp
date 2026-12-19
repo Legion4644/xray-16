@@ -1,4 +1,6 @@
+#include "Layers/xrRenderGL/glLightDiag.h"
 #include "stdafx.h"
+#include "glLightDiag.h"
 #include "glState.h"
 
 namespace xray::render::RENDER_NAMESPACE
@@ -59,11 +61,15 @@ void glState::Apply()
             {
                 boundSamplers[stage] = m_samplerArray[stage];
                 glBindSampler(stage, m_samplerArray[stage]);
+                LightDiag::LogSamplerBinding(stage, m_samplerArray[stage]);
             }
 #else
             glBindSampler(stage, m_samplerArray[stage]);
+            LightDiag::LogSamplerBinding(stage, m_samplerArray[stage]);
 #endif
 
+
+            LightDiag::LogSamplerBinding(stage, m_samplerArray[stage]);
             if (!fsimilar(m_uiMipLODBias, ps_r__tf_Mipbias))
             {
                 CHK_GL(glSamplerParameterf(m_samplerArray[stage], GL_TEXTURE_MIN_LOD, 0.f));
@@ -122,6 +128,8 @@ void glState::Apply()
 void glState::Release()
 {
     // Delete any generated samplers in the array
+    LightDiag::Close();
+    LightDiag::Close();
     CHK_GL(glDeleteSamplers(CTexture::mtMaxCombinedShaderTextures, m_samplerArray));
 
     // Clear the sampler array

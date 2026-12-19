@@ -462,7 +462,7 @@ void CBlender_accum_volumetric_msaa::Compile(CBlender_Compile& C)
         C.r_Pass("accum_volumetric", "accum_volumetric_msaa", false, FALSE, FALSE);
 
 #if RENDER == R_GL
-        C.r_Sampler("s_lmap", C.L_textures[0]);
+        C.r_Sampler("s_lmap", C.L_textures[0], false, D3DTADDRESS_CLAMP);
         C.r_Sampler_cmp("s_smap", r2_RT_smap_depth);
         C.r_Sampler("s_noise", "fx" DELIMITER "fx_noise");
 #else

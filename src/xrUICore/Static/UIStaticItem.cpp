@@ -55,6 +55,17 @@ void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
     //текстурные координаты
     LTt.set(TextureRect.x1 / ts.x, TextureRect.y1 / ts.y);
     RBt.set(TextureRect.x2 / ts.x, TextureRect.y2 / ts.y);
+    static int s_vtx_item_ri = 0; // DBG-VTX-BUILD
+    const bool vtx_video_size =
+        (ts.x > 400.0f && ts.x < 450.0f && ts.y > 150.0f && ts.y < 170.0f) ||
+        (ts.x > 560.0f && ts.x < 590.0f && ts.y > 400.0f && ts.y < 430.0f);
+    if (s_vtx_item_ri < 20 && vtx_video_size)
+    {
+        ++s_vtx_item_ri;
+        Msg("[DBG-VTX] UIStaticItem.RenderInternal LTp=(%.1f,%.1f) RBp=(%.1f,%.1f) LTt=(%.4f,%.4f) RBt=(%.4f,%.4f) ts=(%.0f,%.0f) rect=(%.0f,%.0f,%.0f,%.0f) dwColor=0x%08x pointType=%d",
+            LTp.x, LTp.y, RBp.x, RBp.y, LTt.x, LTt.y, RBt.x, RBt.y, ts.x, ts.y,
+            TextureRect.x1, TextureRect.y1, TextureRect.x2, TextureRect.y2, dwColor, (int)UI().m_currentPointType);
+    }
 
     // Check mirror mode
     if (EUIMirroring::Horisontal == eMirrorMode || EUIMirroring::Both == eMirrorMode)
@@ -186,23 +197,63 @@ void CUIStaticItem::RenderInternal(float angle)
 
 //---from static-item
 
+#ifdef XR_SKIP_UI_STATIC_RENDER
+// external override respected
+#else
+#   define XR_SKIP_UI_STATIC_RENDER 0
+#endif
+#ifndef XR_SKIP_UI_STATIC_RENDER
+#   define XR_SKIP_UI_STATIC_RENDER 1
+#endif
+
+#if XR_SKIP_UI_STATIC_RENDER
+static bool s_ui_static_skip_logged = false;
+#endif
+
 void CUIStaticItem::Render()
 {
     VERIFY(g_bRendering);
+#if XR_SKIP_UI_STATIC_RENDER
+    if (!s_ui_static_skip_logged) {
+        Msg("[SKIP_UI_STATIC] active");
+        s_ui_static_skip_logged = true;
+    }
+    return;
+#else
+    static int s_vtx_item_render = 0; // DBG-VTX-BUILD
+    Fvector2 vtx_ts{};
+    const bool vtx_have_ts = hShader && hShader->GetBaseTextureResolution(vtx_ts);
+    const bool vtx_video_size = vtx_have_ts &&
+        ((vtx_ts.x > 400.0f && vtx_ts.x < 450.0f && vtx_ts.y > 150.0f && vtx_ts.y < 170.0f) ||
+         (vtx_ts.x > 560.0f && vtx_ts.x < 590.0f && vtx_ts.y > 400.0f && vtx_ts.y < 430.0f));
+    if (s_vtx_item_render < 20 && vtx_video_size)
+    {
+        ++s_vtx_item_render;
+        Msg("[DBG-VTX] CUIStaticItem.Render inited=%d ts=(%.0f,%.0f) pos=(%.0f,%.0f) size=(%.0f,%.0f) rect=(%.0f,%.0f,%.0f,%.0f) dwColor=0x%08x pointType=%d",
+            (hShader && hShader->inited()) ? 1 : 0, vtx_ts.x, vtx_ts.y, vPos.x, vPos.y, vSize.x, vSize.y,
+            TextureRect.x1, TextureRect.y1, TextureRect.x2, TextureRect.y2, dwColor, (int)UI().m_currentPointType);
+    }
+    GEnv.UIRender->BeginStaticPrimitive();
     GEnv.UIRender->SetShader(*hShader);
     GEnv.UIRender->StartPrimitive(8, IUIRender::ptTriList, UI().m_currentPointType);
     RenderInternal(vPos);
     GEnv.UIRender->FlushPrimitive();
+#endif
 }
 
 void CUIStaticItem::Render(float angle)
 {
     VERIFY(g_bRendering);
+#if XR_SKIP_UI_STATIC_RENDER
+    return;
+#else
 
+    GEnv.UIRender->BeginStaticPrimitive();
     GEnv.UIRender->SetShader(*hShader);
     GEnv.UIRender->StartPrimitive(32, IUIRender::ptTriList, UI().m_currentPointType);
     RenderInternal(angle);
     GEnv.UIRender->FlushPrimitive();
+#endif
 }
 
 void CUIStaticItem::CreateShader(LPCSTR tex, LPCSTR sh)

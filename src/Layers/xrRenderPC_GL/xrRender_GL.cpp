@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "Layers/xrRenderGL/glLightDiag.h"
+#include "Layers/xrRenderGL/glLightDiag.h"
 
 #include "Layers/xrRender/dxRenderFactory.h"
 #include "Layers/xrRender/dxUIRender.h"
@@ -93,11 +95,13 @@ public:
         rdebug_render->Register();
 #endif
         xrRender_initconsole();
+    LightDiag::Open();
     }
 
     void ClearEnv() override
     {
         modes.clear();
+    LightDiag::Close();
 
         if (GEnv.Render == &RImplementation)
         {

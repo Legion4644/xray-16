@@ -85,6 +85,7 @@ void CUICursor::OnRender()
     m_static->SetWndPos(vPos);
     m_static->Update();
     m_static->Draw();
+    GEnv.UIRender->ResetTextureStage(0);
 }
 
 void CUICursor::SetUICursorPosition(Fvector2 pos)

@@ -4,7 +4,17 @@
 namespace xray::render::RENDER_NAMESPACE
 {
 void dxUIShader::Copy(IUIShader& _in) { *this = *((dxUIShader*)&_in); }
-void dxUIShader::create(LPCSTR sh, LPCSTR tex) { hShader.create(sh, tex); }
+void dxUIShader::create(LPCSTR sh, LPCSTR tex)
+{
+    hShader.create(sh, tex);
+    static int s_vtx_dxu = 0; // DBG-VTX-BUILD
+    if (s_vtx_dxu < 30 && sh && (strstr(sh, "movie") || strstr(sh, "default") || strstr(sh, "hud") || (tex && strstr(tex, "video"))))
+    {
+        ++s_vtx_dxu;
+        Msg("[DBG-VTX] dxUIShader.create sh=%s tex=%s inited=%d",
+            sh, tex ? tex : "", inited() ? 1 : 0);
+    }
+}
 void dxUIShader::destroy() { hShader.destroy(); }
 
 bool dxUIShader::operator==(const IUIShader& other) const
@@ -17,7 +27,17 @@ CTexture* dxUIShader::GetBaseTexture() const
     if (!hShader)
         return nullptr;
 
-    const SPass& pass = *hShader->E[0]->passes[0];
+    if (!hShader->E[0])
+        return nullptr;
+
+    if (hShader->E[0]->passes.empty())
+        return nullptr;
+
+    const auto& pass_ref = hShader->E[0]->passes[0];
+    if (!pass_ref)
+        return nullptr;
+
+    const SPass& pass = *pass_ref;
     if (!pass.T)
         return nullptr;
 
@@ -25,9 +45,15 @@ CTexture* dxUIShader::GetBaseTexture() const
     if (textures.empty())
         return nullptr;
 
-    const R_constant* sbase = pass.constants->get(baseTexture)._get();
+    if (!pass.constants)
+        return nullptr;
 
-    return textures[sbase ? sbase->samp.index : 0].second._get();
+    const R_constant* sbase = pass.constants->get(baseTexture)._get();
+    const u32 index = sbase ? sbase->samp.index : 0;
+    if (index >= textures.size())
+        return nullptr;
+
+    return textures[index].second._get();
 }
 
 xrImTextureData dxUIShader::GetImGuiTextureId()

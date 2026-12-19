@@ -70,8 +70,13 @@ void CHOM::Load()
         return;
     }
     Msg("* Loading HOM: %s", fName);
+    log_memory_phase("loading_hom");
 
     IReader* fs = FS.r_open(fName);
+#ifdef __ANDROID__
+    if (fs && fs->length() > 0)
+        ::Memory.track_mem(xrMemory::MEMCAT_LEVEL_INFO, fs->length() / 1024);
+#endif
 
     // Prepare AABB-tree
     static const bool use_cache = !strstr(Core.Params, "-no_cdb_cache");
@@ -147,6 +152,12 @@ void CHOM::Load()
         if (use_cache)
             m_pModel->serialize(fName);
     }
+
+#ifdef __ANDROID__
+    size_t model_mem = (m_pModel ? m_pModel->memory() : 0) + (m_pTris ? CL.getTS() * sizeof(occTri) : 0);
+    if (model_mem > 0)
+        ::Memory.track_mem(xrMemory::MEMCAT_LEVEL_INFO, model_mem / 1024);
+#endif
 
     bEnabled = TRUE;
     FS.r_close(fs);
