@@ -909,3 +909,40 @@ CAUSA (hipotese forte, alvo PROVADO por auditorias 1-6): LOCKFLAGS_APPEND do cam
 ### Piso de seguranca
 - B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
 - Rastro B1-B5 + auditorias ja persistente no git (commit d913f03a2, MASTER_PLAN.md tracked).
+
+## [2026-12-20] Bloco B5.2 REVERTIDA — FALSIFICADA (registro via comando)
+CORRECAO DE RASTRO: o bloco anterior dizia "APLICADA LOCALMENTE (nao commitada)", mas a B5.2 foi commitada/pusheada como 40b04512f, buildeada e medida. Este bloco corrige o registro.
+
+### Resultado real da B5.2 (log medido)
+- Bugs visuais: PERSISTIRAM. Prints main/load/options iguais aos da B5: faixa preta no sky/backdrop, ruído no preview do Load, painéis sobrepostos no Options, botões cinza, legendas sumidas.
+- UI performance: PIOROU. dialogs_ms_avg=23.20 (pior que B3 ~22 e muito pior que B5 ~13-15).
+- Global performance: PIOROU. sum_ms_avg=100.21, inflado por boot seq_ms=107-124; janelas steady tambem mostraram 22-58 ms.
+- GL errors: 0x0.
+- Batch ativo: UI_BATCH=93, SKIP=0, medidores presentes, sondas B1 zeradas.
+
+### Veredito tecnico
+- Hipotese de aliasing de vertex buffer no LOCKFLAGS_APPEND: FALSIFICADA.
+- Motivo: GL_MAP_INVALIDATE_RANGE_BIT garante range fresco/no-overlap. Se a corrupcao fosse aliasing de vertex data, teria sumido. Nao sumiu.
+- Conclusao: a corrupcao visual da B5 vem da LOGICA/ESTADO do batch (draw adiado, offsets/staging, merge, ou estado nao capturado por range), NAO do mapeamento do vertex buffer.
+
+### Erro de blast radius da B5.2
+- A mudanca foi global em LOCKFLAGS_APPEND do caminho nao-WEB/Android.
+- Isso afetou todos os glMapBufferRange do engine (FLOD, particulas, portal, skinning, detail, UI batch).
+- Em mobile GLES, INVALIDATE_RANGE global tende a causar orphan/re-allocation frequente do VB, castigando telas com muita geometria 3D: loading e options.
+- Relato do usuario: quedas drasticas de FPS em loading/options. Log compativel com regressao global.
+
+### Reversao
+- Arquivo revertido localmente: src/Layers/xrRenderGL/glBufferUtils.cpp restaurado do backup .bak_b52.
+- Linha 22 voltou ao estado B5: LOCKFLAGS_APPEND = GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT, // TODO...
+- Validacao local: INVALIDATE_RANGE=0, TODO=1, diff HEAD(B5.2)->working tree = 1 insercao + 1 remocao, somente esse arquivo.
+- Estado atual: codigo local = B5; HEAD ainda = B5.2; proximo passo autorizado deve ser commit+push da reversao + este registro.
+
+### Proximo problema unico
+- NAO atacar mais vertex buffer/LOCKFLAGS.
+- Auditar LOGICA/ESTADO do batch da B5 com evidencia de codigo: o que o desenho imediato original garantia e o batch adiado perdeu.
+- Candidatos vivos, sem cravar: (a) estado/uniform/constante setado entre SetShader e FlushPrimitive que se perde no draw adiado; (b) matematica de offset/staging/memcpy/stride desenhando fatia errada; (c) merge combinando ranges incompativeis; (d) ordem de bind shader/geometry/textura no primeiro range do flush.
+- Metodo: Opencode coleta verbatim; a gente confirma no codigo via comando read-only; um teste de variavel unica por vez; diff auditado; autorizacao antes de commit/push/build.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- Se o batch se mostrar frágil demais, fallback estratégico: voltar ao B3 e atacar os ~22 ms por outra via que não adie draws (cache de geometria, redução de CPU de RenderInternal/clipping, ou redução de skipped_legacy_pf sem batch).
