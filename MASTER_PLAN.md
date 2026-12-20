@@ -1007,3 +1007,66 @@ BASE: estado B5.3 (merge off diagnostico), com glBufferUtils.cpp no TODO/append 
 - B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
 - B5.3 = merge off, sem regressao de loading/options (commit 5e7b5e980).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco B5.4 RESULTADO — BUILD MEDIDO (parcial: majors fixados, minors texto pendentes; perf regrediu vs B5.3)
+CORRECAO DE RASTRO: o bloco anterior dizia "APLICADA LOCALMENTE (nao commitada, nao buildeada)". A B5.4 foi commitada/pusheada como 2d8a2591a, buildeada, instalada e medida. Este bloco corrige o registro.
+
+### Build medido
+- Commit: 2d8a2591a.
+- Branch: limpeza/blocos.
+- Base: B5.3 merge-off + B5.4 preserve-shader.
+- glBufferUtils.cpp permaneceu no estado B5/B5.3, sem INVALIDATE_RANGE global.
+
+### Log/GATEs reais
+- UI_BATCH=101, SKIP=0, UI_MS=103, MENU_MS=103, SUBMS=99.
+- DRAW_TIME=0, TEXDRAW=0, TEXBIND=0.
+- GL errors: apenas 0x0.
+- medias UI_BATCH:
+  - ranges_pf_avg=16.82
+  - draws_pf_avg=16.82
+  - merged_pf_avg=0.00
+  - flushes_pf_avg=3.31
+  - verts_pf_avg=100.92
+  - skipped_legacy_pf_avg=2.78
+- medias UI_MS:
+  - dialogs_ms_avg=19.94
+  - font_ms_avg=0.00
+- medias SUBMS:
+  - sum_ms_avg=38.97, inflada por boot/loading.
+- janelas estaveis brutas:
+  - dialogs_ms ~18-23 ms
+  - sum_ms ~24-26 ms
+
+### Veredito tecnico
+- Hipotese B5.4 CONFIRMADA para a classe principal de corrupcao visual:
+  - StartPrimitive podia fazer FlushCurrentBatch interno e zerar m_currentBatchShader.
+  - Sem preserve-shader, o static atual gravava range com shader nullptr e era pulado.
+  - Com preserve-shader, ranges_pf == draws_pf, indicando que ranges deixaram de ser pulados por shader nulo.
+- Bugs maiores do menu foram resolvidos:
+  - paineis atravessando, botoes fantasma, invasao de imagem no Options, corrupcao generalizada de statics batchados.
+- Bugs menores persistem:
+  - texto/caption faltando ou fraco em alguns pontos;
+  - quadrado de ruido no preview do Load;
+  - faixa/preto irregular no sky/backdrop do menu principal.
+- Performance regrediu vs B5.3:
+  - B5.3 stable dialogs ~13-17, sum ~15-21.
+  - B5.4 stable dialogs ~18-23, sum ~24-26.
+  - Motivo: preserve-shader passou a desenhar ranges antes pulados, e merge continua off, aumentando draws/verts/flushes.
+- Nao houve regressao global de loading/options como na B5.2.
+
+### Proximos problemas unicos, sem misturar
+1. Auditar bugs menores de texto/caption/artefato dinamico:
+   - caminho de fonte/caption;
+   - texto desenhado como static?
+   - preview de video/backdrop com textura dinamica?
+   - estado nao capturado por range ainda perdido no draw adiado.
+2. Recuperar performance testando B5.5:
+   - manter XR_UI_BATCH_PREServe_SHADER;
+   - reativar merge removendo o #if 0 do XR_UI_BATCH_MERGE_OFF;
+   - verificar se dialogs_ms volta para ~13-15 sem reintroduzir bugs maiores.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- B5.3 = merge off, sem regressao de loading/options (commit 5e7b5e980).
+- B5.4 = preserve shader, majors fixados, minors texto pendentes, perf ~B3-ish (commit 2d8a2591a).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
