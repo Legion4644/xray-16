@@ -946,3 +946,33 @@ CORRECAO DE RASTRO: o bloco anterior dizia "APLICADA LOCALMENTE (nao commitada)"
 ### Piso de seguranca
 - B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
 - Se o batch se mostrar frágil demais, fallback estratégico: voltar ao B3 e atacar os ~22 ms por outra via que não adie draws (cache de geometria, redução de CPU de RenderInternal/clipping, ou redução de skipped_legacy_pf sem batch).
+
+## [2026-12-20] Bloco B5.3 — MERGE-OFF DIAGNOSTIC APLICADA LOCALMENTE (nao commitada, nao buildeada)
+FOCO (1 problema): isolar se a corrupcao visual da B5 vem do merge de ranges no batch de statics UI.
+BASE: estado B5, com glBufferUtils.cpp no TODO/append sem INVALIDATE_RANGE. B5.2 permaneceu falsificada e revertida.
+
+### Mudanca aplicada (2 linhas, reversivel)
+- Arquivo: src/Layers/xrRender/dxUIRender.cpp
+- Bloco: merge de ranges adjacentes em FlushPrimitive()
+- Marcador: XR_UI_BATCH_MERGE_OFF
+- Mudanca: envolve o if de merge em #if 0 / #endif, forcando cada static a virar StaticRange separado.
+- Backup: src/Layers/xrRender/dxUIRender.cpp.bak_b53_mergeoff
+- Validacao local: diff = 0 remocoes + 2 insercoes; git diff --stat = 1 file changed, 2 insertions(+); merge text still present but inactive.
+
+### Hipotese testada
+- Merge pode estar fundindo ranges adjacentes com mesmo shader pointer, mas em algum edge case isso produz fatia/estado errado em statics batchados.
+- Sintomas compativeis: caption sumida, botao cinza, imagem de tubos invadindo Options, painel do menu atravessando, faixa preta no backdrop; fonte fora do batch intacta.
+
+### O que o build deve mostrar
+- Se bugs visuais sumirem e dialogs_ms continuar proximo de ~13-15 ou subir pouco: merge era causa principal; proximo passo e corrigir condicao de merge, nao deixar merge off permanente.
+- Se bugs sumirem mas dialogs_ms piorar bastante: merge era causa, mas merge-off custa performance; ainda vale corrigir condicao de merge.
+- Se bugs persistirem: merge refutado; proximo alvo sera flush por dialog ou capturar estado por range.
+
+### Estado
+- APLICADA LOCALMENTE. NAO commitada, NAO pusheada, NAO buildeada, NAO medida.
+- Proximo passo autorizado: commit+push da B5.3 com registro; build; instalar; comparar 3 prints e GATEs.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- B5 = batch ativo, dialogs_ms ~13-15, visual bugado (commit 91061d761).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).

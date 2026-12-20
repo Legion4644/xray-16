@@ -296,12 +296,14 @@ void dxUIRender::FlushPrimitive()
         if (primCount > 0 && m_staticRangeCount < MAX_STATIC_RANGES) {
             const u32 startOff = m_pendingStartOff;
             bool merged = false;
+#if 0 // XR_UI_BATCH_MERGE_OFF: diagnostic test, disable merge to isolate whether merge causes visual corruption
             if (m_staticRangeCount > 0 && PrimitiveType == IUIRender::ptTriList && m_currentBatchShader) {
                 StaticRange& prev = m_staticRanges[m_staticRangeCount - 1];
                 if (prev.shader == m_currentBatchShader && prev.primType == IUIRender::ptTriList &&
                     prev.vertexOffset + prev.primCount * 3 == startOff) {
                     prev.primCount += primCount; ++m_cntMerged; merged = true; }
             }
+#endif
             if (!merged) {
                 StaticRange& r = m_staticRanges[m_staticRangeCount++];
                 r.shader = m_currentBatchShader; r.vertexOffset = startOff;
