@@ -976,3 +976,34 @@ BASE: estado B5, com glBufferUtils.cpp no TODO/append sem INVALIDATE_RANGE. B5.2
 - B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
 - B5 = batch ativo, dialogs_ms ~13-15, visual bugado (commit 91061d761).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-20] Bloco B5.4 — PRESERVE-SHADER DIAGNOSTIC APLICADA LOCALMENTE (nao commitada, nao buildeada)
+FOCO (1 problema): testar se a corrupcao visual da B5 vem de shader perdido quando StartPrimitive faz flush interno do batch.
+BASE: estado B5.3 (merge off diagnostico), com glBufferUtils.cpp no TODO/append sem INVALIDATE_RANGE. B5.2 permaneceu falsificada/revertida.
+
+### Hipotese testada
+- Sequencia do static: BeginStaticPrimitive -> SetShader (guarda m_currentBatchShader) -> StartPrimitive (pode FlushCurrentBatch interno por pointType/staging) -> FlushPrimitive (grava range com r.shader = m_currentBatchShader).
+- Se StartPrimitive flusha internamente, FlushCurrentBatch zera m_currentBatchShader (linha 511). O range gravado fica com shader == nullptr e e pulado no flush final (linha 470).
+- Sintomas compativeis: botao cinza/sem face, caption sumida, painel desaparecendo, faixa preta no backdrop; fonte fora do batch intacta.
+- B5.2 refutou vertex buffer aliasing. B5.3 refutou merge. Esta bala testa estado perdido no draw adiado.
+
+### Mudanca aplicada (2 linhas, reversivel)
+- Arquivo: src/Layers/xrRender/dxUIRender.cpp
+- Funcao: StartPrimitive, bloco batch (linhas 255-267)
+- Marcador: XR_UI_BATCH_PRESERVE_SHADER
+- Mudanca: salva m_currentBatchShader antes dos flush internos e restaura depois, forcando o range do static atual a manter o shader setado.
+- Backup: src/Layers/xrRender/dxUIRender.cpp.bak_b54_preserve_shader
+- Validacao local: diff = 0 remocoes + 2 insercoes; git diff --stat = 1 file changed, 2 insertions(+); marker 2x no disco.
+
+### O que o build deve mostrar
+- Se bugs visuais sumirem e dialogs_ms continuar estavel (~13-17 nas janelas de menu): hipotese confirmada; proximo passo e refinar a preservacao ou reativar merge em B5.5.
+- Se bugs persistirem: hipotese falsificada; voltar a base B5.3 (segura, sem regressao de loading/options) e investigar outro estado perdido no draw adiado.
+
+### Estado
+- APLICADA LOCALMENTE. NAO commitada, NAO pusheada, NAO buildeada, NAO medida.
+- Proximo passo autorizado: commit+push da B5.4 com registro; build; instalar; comparar 3 prints e GATEs.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- B5.3 = merge off, sem regressao de loading/options (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).

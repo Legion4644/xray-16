@@ -254,9 +254,11 @@ void dxUIRender::StartPrimitive(u32 iMaxVerts, ePrimitiveType primType, ePointTy
 #if XR_UI_STATIC_BATCH
     if (m_bStaticPrim && (pointType == IUIRender::pttTL || pointType == IUIRender::pttLIT))
     {
+        IUIShader* preservedBatchShader = m_currentBatchShader; // XR_UI_BATCH_PRESERVE_SHADER: SetShader ran before StartPrimitive; internal flush must not discard it
         if (m_batchPointType != pointType) { FlushCurrentBatch(); m_batchPointType = pointType; }
         if (m_staticRangeCount >= MAX_STATIC_RANGES || m_batchUsedVerts + iMaxVerts > BATCH_STAGING_VERTS)
             FlushCurrentBatch();
+        m_currentBatchShader = preservedBatchShader; // XR_UI_BATCH_PRESERVE_SHADER
         m_pendingStartOff = m_batchUsedVerts;
         if (pointType == IUIRender::pttTL) { TL_start_pv = m_stagTLPtr; TL_pv = m_stagTLPtr; }
         else { LIT_start_pv = m_stagLITPtr; LIT_pv = m_stagLITPtr; }
