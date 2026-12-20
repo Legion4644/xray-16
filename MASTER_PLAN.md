@@ -1070,3 +1070,42 @@ CORRECAO DE RASTRO: o bloco anterior dizia "APLICADA LOCALMENTE (nao commitada, 
 - B5.3 = merge off, sem regressao de loading/options (commit 5e7b5e980).
 - B5.4 = preserve shader, majors fixados, minors texto pendentes, perf ~B3-ish (commit 2d8a2591a).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco B5.5 — MERGE-ON PERFORMANCE TEST APLICADA LOCALMENTE (nao commitada, nao buildeada)
+FOCO (1 problema): recuperar ganho de performance do batch de UI statics reativando merge sobre a base B5.4 preserve-shader.
+BASE: B5.4 commit 2d8a2591a; glBufferUtils.cpp permanece no estado B5/B5.3/B5.4, sem INVALIDATE_RANGE global. B5.2 continua falsificada/revertida.
+
+### Mudanca aplicada (2 remocoes, reversivel)
+- Arquivo: src/Layers/xrRender/dxUIRender.cpp
+- Funcao: FlushPrimitive(), bloco de merge de ranges adjacentes.
+- Acao: remove o diagnostico XR_UI_BATCH_MERGE_OFF (#if 0 / #endif), reativando o merge.
+- Mantem: XR_UI_BATCH_PRESERVE_SHADER da B5.4, que corrigiu a classe principal de statics pulados por shader nullptr.
+- Backup: src/Layers/xrRender/dxUIRender.cpp.bak_b55_merge_on
+- Validacao local: diff = 2 remocoes + 0 insercoes; git diff --stat = 1 file changed, 2 deletions(-); merge_off_marker=0; active_merge_text=1; preserve_shader=2.
+
+### Hipotese testada
+- B5.4 confirmou que preserve-shader corrói a perda de shader em flush interno do StartPrimitive.
+- B5.3 confirmou que merge-off nao corrigiu os bugs maiores e custou performance.
+- Portanto, reativar merge sobre B5.4 deve reduzir draws/ranges separados e recuperar dialogs_ms para faixa proxima de B5/B5.3 (~13-15 ms), sem reintroduzir os bugs maiores corrigidos pela B5.4.
+
+### O que o build deve mostrar
+- merged_pf_avg > 0: merge realmente ativo.
+- draws_pf_avg menor que ranges_pf_avg: merges ocorrendo.
+- dialogs_ms nas janelas estaveis deve cair em direcao a ~13-15 ms.
+- sum_ms nas janelas estaveis deve cair em direcao a ~15-21 ms.
+- GL errors devem permanecer 0x0.
+
+### Teste falsificavel
+- Se performance recuperar e bugs maiores nao voltarem: B5.5 vira base boa; proximo problema unico sera apenas bugs menores de texto/artefato.
+- Se bugs maiores voltarem: preserve-shader sozinho nao basta com merge ativo; reverter para B5.4 e investigar interacao merge + estado.
+- Se performance nao recuperar: merge nao era o ladrao restante; voltar para B5.4 e atacar outro custo (texto/artefato, skipped_legacy_pf, cache de geometria, etc.).
+
+### Estado
+- APLICADA LOCALMENTE. NAO commitada, NAO pusheada, NAO buildeada, NAO medida.
+- Proximo passo autorizado: commit+push da B5.5 com registro; build; instalar; comparar 3 prints e GATEs.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- B5.4 = preserve shader, majors fixados, minors texto pendentes, perf ~B3-ish (commit 2d8a2591a; registro ba0423036).
+- B5.3 = merge off diagnostico (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
