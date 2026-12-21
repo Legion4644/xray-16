@@ -1286,3 +1286,56 @@ Aplicar pivot B3 localmente, sem commit:
 - B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0; registros RESULTADO + TERCEIRO + AUDITORIA_V2 + este PIVOT_SCOPE).
 - B5.3 = merge off diagnostico (commit 5e7b5e980).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco PIVOT B3 RESULTADO — BUILD MEDIDO E VALIDADO EM RUNTIME (baseline B3 confirmado; ruído do preview = frente separada)
+FOCO (1 problema): fechar o ciclo do pivot B3 com numero honesto e visual confirmado, liberando Patch 1 sobre base limpa.
+
+### Correcao de rastro (honestidade)
+- A primeira tentativa deste registro (XR_PIVOT_B3_RESULT_EOF) ABORTOU com "FAIL: seq_ms faixa zero" / "sum_ms faixa zero". CAUSA: BUG MEU de booleano no gate (exit (s>0) em vez de exit !(s>0)), que fazia o gate falhar JUSTAMENTE quando o numero era bom. Os dados ja confirmavam B3 (seq_ms=26.85, sum_ms=28.69). Nada foi gravado na tentativa abortada (parou antes do backup). Este V2 corrige o booleano e aperta a faixa oficial de seq/sum para [15,40] para cortar 1 frame de loading (seq_ms=53.26/sum_ms=55.09) que contaminava a faixa [15,100].
+
+### Build medido
+- Commit do pivot: 0675821a4 (5 arquivos src byte-a-byte identicos ao B3 304d95777; glBufferUtils.cpp intacto; MASTER_PLAN.md com bloco PIVOT B3 ESCOPO).
+- Visual confirmado por 3 prints (main / Load / Options):
+  - TEXTO 100% restaurado (New game/Load game/Multiplayer/Options/Credits/Exit to Windows; labels do Options; lista de saves; botoes Load/Delete/Cancel). Confirma Falha 2 (m_batchBaseOffset) era artefato do batch.
+  - BUGS MAIORES = 0 (sem painel atravessando, sem botao fantasma, sem invasao de imagem no Options). Confirma Falha 1 (shader perdido) era artefato do batch.
+  - RUIDO DO PREVIEW DO LOAD PERSISTE no B3 puro. ACHADO: NAO e artefato do batch. E frente SEPARADA de textura/preview/screenshot/video. Registrada como pendencia propria, NAO atacada aqui.
+
+### Baseline OFICIAL (metodo: dialogs/ui/total em [15,100]; seq/sum limpos em [15,40] cortando loading)
+- dialogs_ms [15,100] : 25.32 n=47 min=19.66 max=28.38
+- ui_ms      [15,100] : 25.51 n=47 min=19.88 max=28.58
+- total_ms   [15,100] : 26.08 n=47 min=20.52 max=29.21
+- seq_ms     [15,40]  : 26.39 n=57 min=17.93 max=33.06   (OFICIAL limpo)
+- sum_ms     [15,40]  : 28.23 n=57 min=19.44 max=34.64   (OFICIAL limpo)
+- Referencia (faixa ampla, inclui 1 loading):
+  - seq_ms [15,100] : 26.85 n=58 min=17.93 max=53.26
+  - sum_ms [15,100] : 28.69 n=58 min=19.44 max=55.09
+- Confirmacao por ultimas 5 linhas brutas (final estavel):
+  - dialogs_ms tail5 : 23.36 n=5
+  - ui_ms      tail5 : 23.54 n=5
+  - total_ms   tail5 : 24.07 n=5
+  - seq_ms     tail5 : 24.40 n=5
+  - sum_ms     tail5 : 26.20 n=5
+
+### Correcao de metodo (por que numeros anteriores eram artefato)
+- stable10=12.70: tail -10 pegou 4 zeros de idle + transicao + estaveis. Diluicao para BAIXO. NAO e baseline.
+- threshold >=15 sem teto (46.47): capturou spike de boot dialogs_ms=1040.77. Inflacao para CIMA. NAO e baseline.
+- seq/sum em [15,100] (26.85/28.69): ainda incluia 1 loading (53.26/55.09). Por isso o oficial usa [15,40].
+- Metodo correto = faixa com teto por medidor: dialogs/ui/total nunca tem loading (max 28-29); seq/sum tem, entao teto 40. Resultado ~23-26 ms, coerente com piso B3 historico (~22 ms) dentro de variacao device/thermal.
+
+### GL
+- glErr_after: apenas 0x0 (0 ocorrencias nao-zero).
+- status: 0x8CD5 (GL_FRAMEBUFFER_COMPLETE) presente (8470 ocorrencias).
+- FBO_after=1 consistente nos u_setrt do menu.
+
+### Decisao
+- Pivot B3 VALIDADO em runtime: visual 100% + baseline B3 confirmado.
+- PATCH 1 LIBERADO para aplicacao sobre esta base (cache de resolucao em dxUIShader; dxUIShader.* ja confirmado identico ao B3 no prep read-only).
+- PATCH 2 (cache de geometria em CUIStaticItem) vem depois, atacando seq_ms ~24-26 ms (o ladrao real de CPU).
+- RUIDO DO PREVIEW: bala separada, depois de Patch 1/2, como problema unico proprio (textura/preview/screenshot/video; candidatos localizados: UIStaticItem vtx_video_size, UITextureMaster/UIStatic caminho video, MainMenu flGameSaveScreenshot/Screenshot, UILoadingScreen).
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22-26 ms (commit 304d95777; pivot 0675821a4 restaura exatamente estes 5 arquivos). Rollback por hash + backups .bak_pivot_b3.
+- B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0; registros RESULTADO + TERCEIRO + AUDITORIA_V2 + PIVOT_SCOPE + este RESULTADO).
+- B5.4 = preserve shader (commit 2d8a2591a; registro ba0423036).
+- B5.3 = merge off diagnostico (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
