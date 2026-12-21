@@ -1466,3 +1466,74 @@ FOCO (1 problema): reverter Patch 1 para o piso B3/pivot RESULTADO, preservar ev
   - .bak_patch1_dxuishader (estado Patch 1 local antes do commit original)
   - .bak_patch1_visual_regression (evidencia do Patch 1 commitado antes do rollback)
   - .bak_mp_before_patch1_rollback (master plan antes deste registro)
+
+## [2026-12-22] Bloco PATCH 2 DIAG APLICADO CORRIGIDO — observador de resolucao de textura em CUIStaticItem; falso positivo anterior preservado; cache em dxUIShader descartado
+FOCO (1 problema): versionar apenas o observador de CUIStaticItem para medir em runtime se a resolucao de textura muda/se perde sem hook do item, antes de qualquer cache real.
+
+### Contexto decisivo
+- Patch 1 em dxUIShader foi tentado, mediu ganho de CPU, mas quebrou visual do menu e foi revertido em 47fc07f32.
+- Diagnostico read-only provou que cache de resolucao por objeto dxUIShader e inseguro por design:
+  - GetBaseTexture() resolve textura atual via shader compartilhado hShader/pass.T/pass.constants/samp.index;
+  - troca/stream/reload do slot nao notifica dxUIShader::create/destroy;
+  - Copy() copia objeto inteiro;
+  - FactoryPtr::operator= chama Copy();
+  - CUIStaticItem::SetShader() atribui hShader sem resetar flags de tamanho/rect;
+  - sem signal cheap de version/generation/dirty mapeado em shader/pass.
+- DECISAO: Patch 1 v2 em dxUIShader DESCARTADO. Proxima frente legitima e cache/observacao em CUIStaticItem, que tem fronteira natural de ciclo de vida.
+
+### Falso positivo anterior (preservado como evidencia)
+- Primeira aplicacao do Patch 2 DIAG passou em contagem de strings, mas o awk casou o primeiro }; do arquivo e injetou membros dentro do enum EUIMirroring.
+- Isso nao compilaria. Nenhum commit foi feito.
+- Evidencias mantidas:
+  - .bak_patch2_diag_b3_prebroken = B3 antes da tentativa quebrada;
+  - .bak_patch2_diag_broken_enum_insert = estado quebrado com insercao no enum;
+  - .bak_patch2_diag_ui_static_item = B3 antes da aplicacao corrigida.
+
+### Correcao aplicada
+- Nova ancoragem estrutural no .h: inserir diagnostico DEPOIS de void RenderInternal(float angle); e antes do fechamento final da classe.
+- Ordem validada nos arquivos reais:
+  - .h: enum_close < class_start < SetShader < RenderInternal(angle) < ResetTextureResolutionDiagnostic() < DiagnoseTextureResolution(...) < m_diagPrevTs < m_diagPrevValid < m_diagLogged < final_close.
+  - .cpp: ResetTextureResolutionDiagnostic() < DiagnoseTextureResolution(...) < RenderInternal(pos) < RenderInternal(angle) < CreateShader < ResetTextureResolutionDiagnostic(); call.
+- Diffstat:
+  - UIStaticItem.h +6/-1
+  - UIStaticItem.cpp +47/-2
+- Observador:
+  - captura bool ts_ok = hShader->GetBaseTextureResolution(ts);
+  - chama DiagnoseTextureResolution(ts_ok, ts, "RenderInternal-pos" ou "RenderInternal-angle");
+  - loga [DBG-ITEMTS] change quando resolucao valida muda;
+  - loga [DBG-ITEMTS] lost quando resolucao valida passa a falhar;
+  - reseta estado diagnostico em construtor, SetShader e CreateShader;
+  - NAO altera UV, vertex, size, texture rect, shader, render state, GL, batch.
+
+### Estado local validado antes do commit
+- HEAD antes: 47fc07f32.
+- Arquivos modificados: somente src/xrUICore/Static/UIStaticItem.h e src/xrUICore/Static/UIStaticItem.cpp.
+- dxUIShader.*, UIRender.h, dxUIRender.cpp/h, MainMenu.cpp ainda IDENTICO_B3.
+- glBufferUtils.cpp intacto vs HEAD e vs B3; gl_todo=1.
+- batch_markers=0 em todos os arquivos vigiados.
+- Backups/evidencias:
+  - new_patch2_diag_backups=2
+  - prebroken_b3_evidence=2
+  - broken_enum_evidence=2
+
+### Decisao
+- COMMITAR APENAS O OBSERVADOR CORRIGIDO + ESTE REGISTRO.
+- Proximo passo apos Actions verde:
+  1. instalar APK do commit do observador;
+  2. gate visual obrigatorio: main menu, hover/animacao, Load game, Options devem permanecer identicos ao B3;
+  3. coletar log com rg -n '\[DBG-ITEMTS\]' /sdcard/XRay/logs/engine_early.log;
+  4. interpretar friamente:
+     - se aparecer change inesperado, nao cacheamos ainda;
+     - se aparecer lost, ha destroy/null sem hook do item;
+     - se nao aparecer nada inesperado e visual permanecer B3, cache real em CUIStaticItem vira proximo cartucho legitimo.
+- NAO aplicar cache real antes deste gate empirico.
+- NAO cravo ganho sem medir. NAO cravo seguranca sem log.
+
+### Piso de seguranca
+- B3 = 304d95777.
+- Pivot B3 = 0675821a4.
+- Pivot RESULTADO = b45bb0f2b.
+- Patch 1 quebrado = 8f67e9b3d.
+- Rollback Patch 1 = 47fc07f32.
+- Patch 2 DIAG corrigido = novo commit sobre 47fc07f32, alterando somente UIStaticItem.h/.cpp + MASTER_PLAN.md.
+- Rollback local do observador: cp src/xrUICore/Static/UIStaticItem.h.bak_patch2_diag_ui_static_item src/xrUICore/Static/UIStaticItem.h; cp src/xrUICore/Static/UIStaticItem.cpp.bak_patch2_diag_ui_static_item src/xrUICore/Static/UIStaticItem.cpp.

@@ -9,6 +9,9 @@ CUIStaticItem::CUIStaticItem()
     vHeadingPivot.set(0, 0);
     vHeadingOffset.set(0, 0);
     dwColor = 0xffffffff;
+    m_diagPrevTs.set(0, 0);
+    m_diagPrevValid = false;
+    m_diagLogged = 0;
 }
 
 void CUIStaticItem::ResetHeadingPivot()
@@ -28,6 +31,45 @@ void CUIStaticItem::SetHeadingPivot(const Fvector2& p, const Fvector2& offset, b
         uFlags.set(flFixedLTWhileHeading, FALSE);
 }
 
+void CUIStaticItem::ResetTextureResolutionDiagnostic()
+{
+    m_diagPrevTs.set(0, 0);
+    m_diagPrevValid = false;
+    m_diagLogged = 0;
+}
+
+void CUIStaticItem::DiagnoseTextureResolution(bool ok, const Fvector2& ts, LPCSTR where)
+{
+    if (ok)
+    {
+        if (m_diagPrevValid && (ts.x != m_diagPrevTs.x || ts.y != m_diagPrevTs.y))
+        {
+            if (m_diagLogged < 12)
+            {
+                ++m_diagLogged;
+                Msg("[DBG-ITEMTS] %s change prev=(%.0f,%.0f) curr=(%.0f,%.0f)",
+                    where, m_diagPrevTs.x, m_diagPrevTs.y, ts.x, ts.y);
+            }
+        }
+        m_diagPrevValid = true;
+        m_diagPrevTs.set(ts);
+    }
+    else
+    {
+        if (m_diagPrevValid)
+        {
+            if (m_diagLogged < 12)
+            {
+                ++m_diagLogged;
+                Msg("[DBG-ITEMTS] %s lost prev=(%.0f,%.0f)",
+                    where, m_diagPrevTs.x, m_diagPrevTs.y);
+            }
+        }
+        m_diagPrevValid = false;
+        m_diagPrevTs.set(0, 0);
+    }
+}
+
 void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
 {
     Fvector2 pos;
@@ -36,7 +78,8 @@ void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
     UI().AlignPixel(pos.y);
 
     Fvector2 ts{};
-    hShader->GetBaseTextureResolution(ts);
+    const bool ts_ok = hShader->GetBaseTextureResolution(ts);
+    DiagnoseTextureResolution(ts_ok, ts, "RenderInternal-pos");
 
     if (!uFlags.test(flValidSize))
         SetSize(ts);
@@ -118,7 +161,8 @@ void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
 void CUIStaticItem::RenderInternal(float angle)
 {
     Fvector2 ts{};
-    hShader->GetBaseTextureResolution(ts);
+    const bool ts_ok = hShader->GetBaseTextureResolution(ts);
+    DiagnoseTextureResolution(ts_ok, ts, "RenderInternal-angle");
 
     const Fvector2 hp{ 0.5f / ts.x, 0.5f / ts.y };
 
@@ -234,6 +278,7 @@ void CUIStaticItem::CreateShader(LPCSTR tex, LPCSTR sh)
     hShader->create(sh, tex);
     uFlags.set(flValidSize, FALSE);
     uFlags.set(flValidTextureRect, FALSE);
+    ResetTextureResolutionDiagnostic();
 }
 
 void CUIStaticItem::Init(LPCSTR tex, LPCSTR sh, float left, float top)
