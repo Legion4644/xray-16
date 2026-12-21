@@ -1384,3 +1384,85 @@ FOCO (1 problema): aplicar Patch 1 (cache de resolucao em dxUIShader) sobre a ba
 - B5.4 = preserve shader (commit 2d8a2591a; registro ba0423036).
 - B5.3 = merge off diagnostico (commit 5e7b5e980).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-22] Bloco PATCH 1 ROLLBACK POR REGRESSAO VISUAL — ganho medido existe, mas visual inaceitavel; cache de resolucao em dxUIShader e inseguro para UI dinamica/movie/streamed
+FOCO (1 problema): reverter Patch 1 para o piso B3/pivot RESULTADO, preservar evidencia da regressao e impedir progresso com menu quebrado.
+
+### Evidencia visual (prints 15:10/15:11)
+- Main menu: fundo virou faixas cinzas horizontais; painel/itens parcialmente visiveis; animacao de hover virou quadrado preto; passada de mouse buga opcoes.
+- Load game: ao entrar em loading, algumas animacoes voltam temporariamente; ao voltar ao menu, o bug retorna.
+- Options: painel/configuracoes tambem com artefato/fundo quebrado.
+- Usuario observou pequeno ganho de FPS, mas visual regrediu severamente.
+
+### Medicao do Patch 1 (gate tecnico PASS, gate visual FAIL)
+- Build medido: commit 8f67e9b3d.
+- Assinatura: UI_BATCH=0, SKIP=0, glErr=0x0, status=0x8CD5.
+- Patch1 range:
+  - dialogs_ms [15,100] : 22.34 n=76 min=18.55 max=27.43
+  - ui_ms      [15,100] : 22.52 n=76 min=18.73 max=27.60
+  - total_ms   [15,100] : 23.08 n=76 min=19.25 max=28.17
+  - seq_ms     [15,40]  : 23.52 n=91 min=19.36 max=32.96
+  - sum_ms     [15,40]  : 25.29 n=91 min=21.16 max=34.68
+- Patch1 tail5:
+  - dialogs_ms tail5 : 22.23 n=5
+  - ui_ms      tail5 : 22.41 n=5
+  - total_ms   tail5 : 23.07 n=5
+  - seq_ms     tail5 : 23.22 n=5
+  - sum_ms     tail5 : 24.92 n=5
+- Delta vs B3 range:
+  - dialogs -2.98
+  - ui      -2.99
+  - total   -3.00
+  - seq     -2.87
+  - sum     -2.94
+- Delta vs B3 tail5:
+  - dialogs -1.13
+  - ui      -1.13
+  - total   -1.00
+  - seq     -1.18
+  - sum     -1.28
+- Leitura fria: o cache reduziu CPU, mas corrompeu render UI. Ganho nao e aceitavel com menu quebrado.
+
+### Causa raiz hipotetica (forte, a confirmar com diagnostico read-only)
+- O cache foi colocado por objeto dxUIShader, com invalidacao apenas em create()/destroy().
+- GetBaseTextureResolution() original consulta a textura atual a cada chamada; o cache congela width/height da primeira consulta bem-sucedida.
+- UI shaders podem envolver texturas dinamicas/movie/video/streamed/lazy-loaded ou ser copiados/reutilizados sem passar por create()/destroy().
+- Se a textura muda de tamanho/disponibilidade depois da primeira consulta, o cache fica stale.
+- Callers usam resolucao para UV/vertex:
+  - src/xrUICore/Static/UIStaticItem.cpp
+  - src/xrUICore/Windows/UIFrameWindow.cpp
+  - src/xrUICore/Windows/UIFrameLineWnd.cpp
+  - src/xrUICore/ProgressBar/UIProgressShape.cpp
+  - src/xrUICore/XML/UITextureMaster.cpp
+- Sintomas (faixas, quadrado preto, animacao quebrada, restauracao parcial ao entrar em loading) sao consistentes com dimensao/UV stale, nao com batch.
+- Copy()/atribuicao implicita propagam m_cachedBaseRes/m_baseResCached; isso pode espalhar estado stale entre shaders.
+
+### Decisao
+- PATCH 1 REVERTIDO. dxUIShader.h/.cpp restaurados para estado identico ao B3/pivot RESULTADO (b45bb0f2b).
+- Nenhum outro arquivo alterado.
+- 5 arquivos do pivot permanecem B3.
+- glBufferUtils.cpp permanece intacto.
+- Pequeno ganho de FPS nao compra menu quebrado. Visual 100% e gate obrigatorio.
+- Nao aplicar Patch 2 sobre base com Patch 1 quebrado.
+- Futuro Patch 1 somente apos redesenho seguro e diagnostico:
+  - cache com invalidacao por versao/generacao da textura; ou
+  - cache em nivel de UI item com ciclo de vida explicito; ou
+  - restricao comprovada a texturas estaticas; ou
+  - remocao definitiva do cache em dxUIShader se o custo nao justificar risco.
+
+### Proximo passo unico apos este rollback versionado
+1. Actions do revert verde.
+2. Instala APK do revert.
+3. Confirma visual B3 100% (main/Load/Options, hover/animacoes sem artefato).
+4. So entao diagnostico read-only da lifecycle dxUIShader/CTexture e callers de GetBaseTextureResolution para confirmar stale cache antes de qualquer Patch 1 v2.
+
+### Piso de seguranca
+- B3 = 304d95777.
+- Pivot B3 = 0675821a4.
+- Pivot RESULTADO = b45bb0f2b.
+- Patch 1 quebrado = 8f67e9b3d.
+- Rollback = novo commit sobre 8f67e9b3d, restaurando apenas dxUIShader.* para b45bb0f2b/B3 e registrando esta evidencia.
+- Backups:
+  - .bak_patch1_dxuishader (estado Patch 1 local antes do commit original)
+  - .bak_patch1_visual_regression (evidencia do Patch 1 commitado antes do rollback)
+  - .bak_mp_before_patch1_rollback (master plan antes deste registro)
