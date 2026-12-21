@@ -71,11 +71,6 @@ public:
 
     virtual void CacheSetXformWorld(const Fmatrix& M) = 0;
     virtual void CacheSetCullMode(CullMode) = 0;
-    // --- Build 5 static batching (non-pure, default no-op) ---
-    virtual void BeginStaticBatch() {}
-    virtual void EndStaticBatch() {}
-    virtual void BeginStaticPrimitive() {}
-    virtual bool IsStaticBatching() const { return false; }
 };
 
 #endif //	UIRender_included

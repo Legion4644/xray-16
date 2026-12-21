@@ -197,29 +197,9 @@ void CUIStaticItem::RenderInternal(float angle)
 
 //---from static-item
 
-#ifdef XR_SKIP_UI_STATIC_RENDER
-// external override respected
-#else
-#   define XR_SKIP_UI_STATIC_RENDER 0
-#endif
-#ifndef XR_SKIP_UI_STATIC_RENDER
-#   define XR_SKIP_UI_STATIC_RENDER 1
-#endif
-
-#if XR_SKIP_UI_STATIC_RENDER
-static bool s_ui_static_skip_logged = false;
-#endif
-
 void CUIStaticItem::Render()
 {
     VERIFY(g_bRendering);
-#if XR_SKIP_UI_STATIC_RENDER
-    if (!s_ui_static_skip_logged) {
-        Msg("[SKIP_UI_STATIC] active");
-        s_ui_static_skip_logged = true;
-    }
-    return;
-#else
     static int s_vtx_item_render = 0; // DBG-VTX-BUILD
     Fvector2 vtx_ts{};
     const bool vtx_have_ts = hShader && hShader->GetBaseTextureResolution(vtx_ts);
@@ -233,27 +213,20 @@ void CUIStaticItem::Render()
             (hShader && hShader->inited()) ? 1 : 0, vtx_ts.x, vtx_ts.y, vPos.x, vPos.y, vSize.x, vSize.y,
             TextureRect.x1, TextureRect.y1, TextureRect.x2, TextureRect.y2, dwColor, (int)UI().m_currentPointType);
     }
-    GEnv.UIRender->BeginStaticPrimitive();
     GEnv.UIRender->SetShader(*hShader);
     GEnv.UIRender->StartPrimitive(8, IUIRender::ptTriList, UI().m_currentPointType);
     RenderInternal(vPos);
     GEnv.UIRender->FlushPrimitive();
-#endif
 }
 
 void CUIStaticItem::Render(float angle)
 {
     VERIFY(g_bRendering);
-#if XR_SKIP_UI_STATIC_RENDER
-    return;
-#else
 
-    GEnv.UIRender->BeginStaticPrimitive();
     GEnv.UIRender->SetShader(*hShader);
     GEnv.UIRender->StartPrimitive(32, IUIRender::ptTriList, UI().m_currentPointType);
     RenderInternal(angle);
     GEnv.UIRender->FlushPrimitive();
-#endif
 }
 
 void CUIStaticItem::CreateShader(LPCSTR tex, LPCSTR sh)

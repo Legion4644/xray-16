@@ -1231,3 +1231,58 @@ CONTEXTO: auditoria read-only (Comando XR_GETBASE_AUDIT_V2_EOF) executada apos o
 - B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0; registros bloco RESULTADO + TERCEIRO + este AUDITORIA_V2).
 - B5.3 = merge off diagnostico (commit 5e7b5e980).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco PIVOT B3 ESCOPO — AUDITORIA DE ESCOPO + DECISAO: RESTAURAR 5 ARQUIVOS DO B3
+FOCO (1 problema): definir com evidencia qual e o metodo seguro do pivot para B3 antes de alterar codigo.
+BASE ATUAL NO MOMENTO DO REGISTRO: B5.5 commit 4109206c0, com registros documentais ate 81190c4ae. glBufferUtils.cpp permanece identico ao B3.
+
+### Auditoria de escopo read-only
+Arquivos em src/ alterados desde B3 (304d95777) ate HEAD:
+- src/Include/xrRender/UIRender.h        +5    # virtual no-op da API de batch
+- src/Layers/xrRender/dxUIRender.cpp   +216/-2 # implementacao do batch; unicas remocoes sao CacheSetXformWorld/CacheSetCullMode one-liner originais
+- src/Layers/xrRender/dxUIRender.h      +34    # estado/membros do batch: StaticRange, staging TL/LIT, contadores, FlushCurrentBatch
+- src/xrGame/MainMenu.cpp                +4    # chamadas BeginStaticBatch/EndStaticBatch em dois caminhos de render de dialogos
+- src/xrUICore/Static/UIStaticItem.cpp  +27    # BeginStaticPrimitive + diagnostico XR_SKIP_UI_STATIC_RENDER
+
+Total:
+- 5 files changed, 286 insertions(+), 2 deletions(-)
+
+### Fatos decisivos
+- glBufferUtils.cpp esta identico ao B3. Nao faz parte do pivot.
+- B3 nao tinha nenhum marcador de batch: XR_UI_STATIC_BATCH=0, BeginStaticBatch=0, EndStaticBatch=0, FlushCurrentBatch=0, StaticRange=0, m_batchBaseOffset=0, m_currentBatchShader=0, UI_BATCH=0.
+- Todas as mudancas desde B3 nos 5 arquivos sao superficie do batch ou diagnostico associado ao batch.
+- Nao foi encontrada mudanca nao-batch util escondida nesses 5 arquivos.
+- Logs [UI_BATCH] sao especificos do batch e serao perdidos no pivot. Isso e aceito.
+- Medidores gerais de menu (UI_MS, MENU_MS, SUBMS, GL_MENU_DIAG) nao estao em dxUIRender.cpp; a auditoria de marcadores mostrou isso.
+
+### Metodo escolhido: RESTAURAR 5 ARQUIVOS DO B3
+Em vez de apenas macro-off XR_UI_STATIC_BATCH=0, o pivot restaura exatamente estes arquivos do commit 304d95777:
+- src/Include/xrRender/UIRender.h
+- src/Layers/xrRender/dxUIRender.cpp
+- src/Layers/xrRender/dxUIRender.h
+- src/xrGame/MainMenu.cpp
+- src/xrUICore/Static/UIStaticItem.cpp
+
+### Por que nao macro-off
+Macro-off deixaria:
+- estado morto no header (StaticRange, staging arrays, contadores);
+- API no-op na interface;
+- chamadas Begin/EndStaticBatch em MainMenu;
+- BeginStaticPrimitive em UIStaticItem;
+- divergencia parcial do piso B3 comprovado.
+Restaurar os 5 arquivos volta ao piso visual exato B3, sem sobra de batch.
+
+### Proximo comando unico
+Aplicar pivot B3 localmente, sem commit:
+- backup de cada um dos 5 arquivos com sufixo .bak_pivot_b3;
+- restaurar conteudo do blob B3 para cada arquivo;
+- validar marcadores: batch=0, preserve=0, merge-off=0, Begin/EndStaticBatch=0, BeginStaticPrimitive=0, UI_BATCH=0;
+- validar glBufferUtils.cpp intacto;
+- nao commitar, nao pushear, nao buildar.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- B5.4 = preserve shader (commit 2d8a2591a; registro ba0423036).
+- B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0; registros RESULTADO + TERCEIRO + AUDITORIA_V2 + este PIVOT_SCOPE).
+- B5.3 = merge off diagnostico (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
