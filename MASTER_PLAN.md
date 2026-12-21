@@ -1537,3 +1537,75 @@ FOCO (1 problema): versionar apenas o observador de CUIStaticItem para medir em 
 - Rollback Patch 1 = 47fc07f32.
 - Patch 2 DIAG corrigido = novo commit sobre 47fc07f32, alterando somente UIStaticItem.h/.cpp + MASTER_PLAN.md.
 - Rollback local do observador: cp src/xrUICore/Static/UIStaticItem.h.bak_patch2_diag_ui_static_item src/xrUICore/Static/UIStaticItem.h; cp src/xrUICore/Static/UIStaticItem.cpp.bak_patch2_diag_ui_static_item src/xrUICore/Static/UIStaticItem.cpp.
+
+## [2026-12-22] Bloco PATCH 2 DIAG RESULTADO — observador de resolucao em CUIStaticItem passou o gate duplo; resolucao estavel por item no caminho testado; observador aposentado
+FOCO (1 problema): registrar o resultado empirico do observador antes de aposenta-lo em favor do cache real.
+
+### Gate duplo do observador (build 1fc452e9b)
+- Visual PASS (prints 17:26/17:27): main menu sem faixas; hover/animacao sem quadrado preto; Load game sem artefato; Options sem artefato. Identico ao B3.
+- Tecnico PASS: rg -n '\[DBG-ITEMTS\]' /sdcard/XRay/logs/engine_early.log retornou VAZIO.
+- Leitura fria: o observador roda em todo frame, todo item (RenderInternal pos e angle). Zero [DBG-ITEMTS] = nenhuma mudanca de resolucao valida (change) e nenhuma perda silenciosa (lost) no caminho testado.
+- Conclusao medida: a resolucao de textura e ESTAVEL na granularidade de CUIStaticItem no caminho menu/Load/Options. Isso converte a hipotese que matou o Patch 1 em fato.
+
+### Por que isso destrava cache no item e nao no shader
+- Patch 1 cachou em dxUIShader, cuja resolucao depende do shader COMPARTILHADO (hShader/pass.T/pass.constants/samp.index) e e propagada por Copy()/FactoryPtr::operator=/SetShader sem reset. Inseguro por design (confirmado no read-only V3).
+- CUIStaticItem tem fronteira propria de ciclo de vida (CreateShader/SetShader/Init + flags flValidSize/flValidTextureRect). O observador provou estabilidade dentro dessa fronteira. Logo o cache seguro vive no item.
+
+### Risco residual honesto (nao cravo seguranca absoluta)
+- O auditor cobriu apenas o caminho testado (menu/Load/Options), nao o jogo inteiro.
+- A sentinela inited() cobre destroy externo sem hook (GetShader()->destroy() existe no UILoadingScreen), mas NAO cobre troca do slot textures[index].second sem destroy (streaming reatribuindo textura dentro do shader vivo).
+- Detector de mismatch para caminhos nao cobertos = gate visual no build do cache: se o cache ficar stale em algum cenario, o visual quebra (igual Patch 1) e o rollback e imediato.
+- Decisao: aposentar o observador (auditoria ja cumprida) e substituir por cache + sentinela + contadores [DBG-ITEMCACHE]. Manter auditoria frame-a-frame E cache e mutuamente exclusivo no hot path.
+
+### Piso
+- Observador commitado e no remoto: 1fc452e9b (origin/limpeza/blocos).
+- Rollback do observador nao necessario: ele passa o gate; e aposentado em favor do cache, nao revertido por falha.
+
+## [2026-12-22] Bloco PATCH 2 CACHE APLICADO — cache de resolucao por CUIStaticItem; invalidacao nos hooks + sentinela barata inited() + contadores [DBG-ITEMCACHE]; sem alterar UV/vertex/render; gate visual obrigatorio no build
+FOCO (1 problema): versionar o cache real do item, com as 3 camadas de seguranca e o risco residual escrito, para buildar e medir contra baseline B3.
+
+### Desenho do cache (revisado linha-a-linha, nao superficial)
+- Membros no item: Fvector2 m_cachedTs{}; bool m_cacheValid = false;
+- Helper GetCachedTextureResolution(ts):
+  - HIT: se m_cacheValid && hShader && hShader->inited() -> devolve m_cachedTs, ++hit, return true (sem traversao).
+  - SENTINELA: se m_cacheValid mas shader nao inited (destroy externo sem hook) -> invalida (++inv), cai na traversao.
+  - MISS: refaz hShader && hShader->GetBaseTextureResolution(ts); se ok popula cache (m_cachedTs.set(ts); m_cacheValid=true); ++miss; return ok.
+  - SEM cache negativo: falha de GetBaseTextureResolution nao e memorizada; retorna false e o caller original comporta como no B3.
+- Invalidacao nos hooks: InvalidateTextureResolutionCache() chamado em CreateShader (pos-set das flags FALSE) e em SetShader (inline no header). Init() chama CreateShader, logo cobre Init.
+- Sentinela barata hShader->inited(): testa o ref_shader interno (bool, sem traversao), pega o buraco do GetShader()->destroy() do UILoadingScreen. hShader && antes do ->inited() evita deref em factory-ptr vazio.
+- Contadores de prova-de-vida/saude: [DBG-ITEMCACHE] online (primeira chamada) e [DBG-ITEMCACHE] summary calls/hit/miss/inv a cada 2048 chamadas. Permitem distinguir "rodou e estavel" de "APK errado" e detectar invalidacao descontrolada.
+- NAO altera: UV, vertex, size, texture rect, shader, render state, GL, batch. Invariantes preservados (SetSize(ts) x2, TextureRect.*/ts.* x2, hp{0.5f/ts.x,..}, PushPoint x6, StartPrimitive 8/32, FlushPrimitive x2).
+
+### Diffstat vs B3-pristino
+- UIStaticItem.h +5/-1
+- UIStaticItem.cpp +47/-3
+- (vs observador 1fc452e9b: h +5/-6, c +37/-38 — substituicao limpa do observador por cache, sem resíduo.)
+
+### Estado local validado antes do commit
+- HEAD antes: 1fc452e9b (observador, no remoto).
+- Arquivos modificados: somente UIStaticItem.h/.cpp.
+- dxUIShader.*, UIRender.h, dxUIRender.cpp/h, MainMenu.cpp ainda IDENTICO_B3.
+- glBufferUtils.cpp intacto vs HEAD e vs B3; gl_todo=1.
+- batch_markers=0 em todos os vigiados.
+- Ordem estrutural confirmada nos reais: .h enum<class<setshader<render_angle<inv<getcached<mts<mvalid<final (cache na private, nao no enum); .cpp inv_def<getcached_def<render_pos<render_angle<create_shader<inv_call.
+- Observador ausente nos reais (OBSERVER_MARKERS=0; probe vtx=0).
+- Backups: b3_pristino=2 (.bak_patch2_diag_ui_static_item), cache_pre_observer=2 (.bak_patch2_cache_pre_observer).
+
+### Decisao e proximo passo
+- COMMITAR APENAS cache + este registro (3 arquivos rastreados).
+- Proximo passo apos Actions verde:
+  1. instalar APK do commit do cache;
+  2. gate visual OBRIGATORIO: main/Load/Options + hover/animacao devem permanecer identicos ao B3. Se quebrar = stale nao coberto -> rollback imediato (cp .bak_patch2_cache_pre_observer) + registro da causa;
+  3. ler rg -n '\[DBG-ITEMCACHE\]' /sdcard/XRay/logs/engine_early.log: esperado online presente e summary com hit crescendo; se online ausente = APK errado; se inv crescer sem motivo = hook de invalidacao insuficiente, investigar antes de cravar ganho;
+  4. medir contra baseline B3 (range dialogs 25.32 / ui 25.51 / total 26.08 / seq 26.39 / sum 28.23; tail5 23.36 / 23.54 / 24.07 / 24.40 / 26.20), mesmo metodo [15,100]/[15,40];
+  5. registrar PATCH 2 CACHE RESULTADO com delta real ou "sem ganho mensuravel". NAO cravo ganho sem medir. NAO cravo seguranca absoluta sem gate visual.
+
+### Piso de seguranca
+- B3 = 304d95777.
+- Pivot B3 = 0675821a4.
+- Pivot RESULTADO = b45bb0f2b.
+- Patch 1 quebrado = 8f67e9b3d.
+- Rollback Patch 1 = 47fc07f32.
+- Observador = 1fc452e9b (no remoto; gate PASS; aposentado em favor do cache).
+- Patch 2 CACHE = novo commit sobre 1fc452e9b, alterando somente UIStaticItem.h/.cpp + MASTER_PLAN.md.
+- Rollback local do cache: cp src/xrUICore/Static/UIStaticItem.h.bak_patch2_cache_pre_observer src/xrUICore/Static/UIStaticItem.h; cp src/xrUICore/Static/UIStaticItem.cpp.bak_patch2_cache_pre_observer src/xrUICore/Static/UIStaticItem.cpp.

@@ -1,5 +1,9 @@
 #include "pch.hpp"
 #include "UIStaticItem.h"
+static u32 g_ic_calls = 0;
+static u32 g_ic_hit = 0;
+static u32 g_ic_miss = 0;
+static u32 g_ic_inv = 0;
 
 CUIStaticItem::CUIStaticItem()
 {
@@ -9,9 +13,8 @@ CUIStaticItem::CUIStaticItem()
     vHeadingPivot.set(0, 0);
     vHeadingOffset.set(0, 0);
     dwColor = 0xffffffff;
-    m_diagPrevTs.set(0, 0);
-    m_diagPrevValid = false;
-    m_diagLogged = 0;
+    m_cachedTs.set(0, 0);
+    m_cacheValid = false;
 }
 
 void CUIStaticItem::ResetHeadingPivot()
@@ -31,43 +34,41 @@ void CUIStaticItem::SetHeadingPivot(const Fvector2& p, const Fvector2& offset, b
         uFlags.set(flFixedLTWhileHeading, FALSE);
 }
 
-void CUIStaticItem::ResetTextureResolutionDiagnostic()
+void CUIStaticItem::InvalidateTextureResolutionCache()
 {
-    m_diagPrevTs.set(0, 0);
-    m_diagPrevValid = false;
-    m_diagLogged = 0;
+    if (m_cacheValid) ++g_ic_inv;
+    m_cachedTs.set(0, 0);
+    m_cacheValid = false;
 }
 
-void CUIStaticItem::DiagnoseTextureResolution(bool ok, const Fvector2& ts, LPCSTR where)
+bool CUIStaticItem::GetCachedTextureResolution(Fvector2& ts)
 {
+    ++g_ic_calls;
+    if (g_ic_calls == 1)
+        Msg("[DBG-ITEMCACHE] online");
+    else if ((g_ic_calls & 2047u) == 0u)
+        Msg("[DBG-ITEMCACHE] summary calls=%u hit=%u miss=%u inv=%u", g_ic_calls, g_ic_hit, g_ic_miss, g_ic_inv);
+
+    if (m_cacheValid && hShader && hShader->inited())
+    {
+        ts.set(m_cachedTs);
+        ++g_ic_hit;
+        return true;
+    }
+    if (m_cacheValid)
+    {
+        m_cachedTs.set(0, 0);
+        m_cacheValid = false;
+        ++g_ic_inv;
+    }
+    const bool ok = hShader && hShader->GetBaseTextureResolution(ts);
     if (ok)
     {
-        if (m_diagPrevValid && (ts.x != m_diagPrevTs.x || ts.y != m_diagPrevTs.y))
-        {
-            if (m_diagLogged < 12)
-            {
-                ++m_diagLogged;
-                Msg("[DBG-ITEMTS] %s change prev=(%.0f,%.0f) curr=(%.0f,%.0f)",
-                    where, m_diagPrevTs.x, m_diagPrevTs.y, ts.x, ts.y);
-            }
-        }
-        m_diagPrevValid = true;
-        m_diagPrevTs.set(ts);
+        m_cachedTs.set(ts);
+        m_cacheValid = true;
     }
-    else
-    {
-        if (m_diagPrevValid)
-        {
-            if (m_diagLogged < 12)
-            {
-                ++m_diagLogged;
-                Msg("[DBG-ITEMTS] %s lost prev=(%.0f,%.0f)",
-                    where, m_diagPrevTs.x, m_diagPrevTs.y);
-            }
-        }
-        m_diagPrevValid = false;
-        m_diagPrevTs.set(0, 0);
-    }
+    ++g_ic_miss;
+    return ok;
 }
 
 void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
@@ -78,8 +79,7 @@ void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
     UI().AlignPixel(pos.y);
 
     Fvector2 ts{};
-    const bool ts_ok = hShader->GetBaseTextureResolution(ts);
-    DiagnoseTextureResolution(ts_ok, ts, "RenderInternal-pos");
+    GetCachedTextureResolution(ts);
 
     if (!uFlags.test(flValidSize))
         SetSize(ts);
@@ -161,8 +161,7 @@ void CUIStaticItem::RenderInternal(const Fvector2& in_pos)
 void CUIStaticItem::RenderInternal(float angle)
 {
     Fvector2 ts{};
-    const bool ts_ok = hShader->GetBaseTextureResolution(ts);
-    DiagnoseTextureResolution(ts_ok, ts, "RenderInternal-angle");
+    GetCachedTextureResolution(ts);
 
     const Fvector2 hp{ 0.5f / ts.x, 0.5f / ts.y };
 
@@ -246,7 +245,7 @@ void CUIStaticItem::Render()
     VERIFY(g_bRendering);
     static int s_vtx_item_render = 0; // DBG-VTX-BUILD
     Fvector2 vtx_ts{};
-    const bool vtx_have_ts = hShader && hShader->GetBaseTextureResolution(vtx_ts);
+    const bool vtx_have_ts = GetCachedTextureResolution(vtx_ts);
     const bool vtx_video_size = vtx_have_ts &&
         ((vtx_ts.x > 400.0f && vtx_ts.x < 450.0f && vtx_ts.y > 150.0f && vtx_ts.y < 170.0f) ||
          (vtx_ts.x > 560.0f && vtx_ts.x < 590.0f && vtx_ts.y > 400.0f && vtx_ts.y < 430.0f));
@@ -278,7 +277,7 @@ void CUIStaticItem::CreateShader(LPCSTR tex, LPCSTR sh)
     hShader->create(sh, tex);
     uFlags.set(flValidSize, FALSE);
     uFlags.set(flValidTextureRect, FALSE);
-    ResetTextureResolutionDiagnostic();
+    InvalidateTextureResolutionCache();
 }
 
 void CUIStaticItem::Init(LPCSTR tex, LPCSTR sh, float left, float top)
