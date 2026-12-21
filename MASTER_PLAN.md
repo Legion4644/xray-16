@@ -1109,3 +1109,93 @@ BASE: B5.4 commit 2d8a2591a; glBufferUtils.cpp permanece no estado B5/B5.3/B5.4,
 - B5.4 = preserve shader, majors fixados, minors texto pendentes, perf ~B3-ish (commit 2d8a2591a; registro ba0423036).
 - B5.3 = merge off diagnostico (commit 5e7b5e980).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco B5.5 RESULTADO — BUILD MEDIDO (merge ativo, mas performance NAO recuperada; ganho da B5 era artefato de pular draws)
+CORRECAO DE RASTRO: o bloco anterior dizia "APLICADA LOCALMENTE (nao commitada, nao buildeada)". A B5.5 foi commitada/pusheada como 4109206c0, buildeada, instalada e medida. Este bloco corrige o registro.
+
+### Build medido
+- Commit: 4109206c0.
+- Base: B5.4 preserve-shader + merge reativado.
+- glBufferUtils.cpp permaneceu no estado B5/B5.3/B5.4/B5.5, sem INVALIDATE_RANGE global.
+
+### Log/GATEs reais
+- UI_BATCH=69, SKIP=0, UI_MS=71, MENU_MS=71, SUBMS=70.
+- DRAW_TIME=0, TEXDRAW=0, TEXBIND=0.
+- GL errors: apenas 0x0.
+- medias UI_BATCH:
+  - ranges_pf_avg=11.24
+  - draws_pf_avg=11.24
+  - merged_pf_avg=4.58
+  - flushes_pf_avg=3.15
+  - verts_pf_avg=94.96
+  - skipped_legacy_pf_avg=2.64
+- medias UI_MS:
+  - dialogs_ms_avg=24.93 (inflada por boot; janelas estaveis ~21-23 ms, com uma excecao 11.45)
+  - font_ms_avg=0.00
+- medias SUBMS:
+  - seq_ms_avg=37.46
+  - sum_ms_avg=40.01 (inflada por boot; janelas estaveis ~22-24 ms)
+
+### Veredito tecnico
+- Merge FUNCIONOU como mecanismo: merged_pf=4.58>0, ranges_pf caiu de 16.82 (B5.4) para 11.24 (B5.5). draws_pf==ranges_pf em ambos, porque cada range armazenado vira um draw (preserve-shader garante nenhum pulado por shader null).
+- Mas performance NAO recuperou: dialogs_ms estavel ~21-23 ms (B5.5) vs ~18-23 (B5.4) vs ~13-17 (B5.3). seq_ms ficou igual (36.70 -> 37.46).
+- ACHADO CENTRAL: o "ganho" da B5/B5.3 era ARTEFATO DO BUG. Sem preserve-shader, ranges com shader null eram pulados = engine deixava de desenhar statics que deveria. Menos draws = mais rapido, mas visual quebrado. Corrigir o bug (preserve-shader) devolveu o trabalho e o tempo voltou perto de B3.
+- O ladrao real de ms e CPU de preparacao de vertice (seq_ms: RenderInternal -> ClipPoly/ClientToScreenScaled/AlignPixel/GetBaseTextureResolution), que acontece ANTES do batch, no momento da submissao, independente de merge. O batch adiado nao ataca isso.
+- Conclusao: batch de UI statics, quando correto, NAO e mais rapido que B3 de forma significativa (B3 ~22 ms, B5.5 ~21-23 ms estavel = empate). O batch trouxe complexidade + bugs menores de texto, sem entregar ganho.
+
+### Visual
+- Bugs MAIORES sumiram (confirmado por prints main/Options limpos).
+- Bugs MENORES de texto/artefato persistem (quadrado de ruído no preview do Load; faixa no sky; caption fraca em alguns pontos). Estes sao artefato do batch; em B3 o visual era 100% correto.
+
+### Decisao estrategica pendente (problema unico seguinte)
+- Opcao 1 (piso seguro): abandonar batch adiado, voltar a B3 (visual 100%, sem bugs maiores nem menores), atacar ~22 ms por cache de geometria de static / reducao de CPU de RenderInternal, sem adiar draws.
+- Opcao 2 (ambiciosa): manter batch, auditar bugs menores de texto, depois tentar cache de geometria dentro do batch para ganho real. Mais risco/incerteza.
+- Leitura tecnica preliminar: Opcao 1 mais provavel de chegar a 60 com folga, porque ataca seq_ms direto. Decisao com o usuario apos opiniao de terceiros.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash.
+- B5.4 = preserve shader, majors fixados, minors texto pendentes, perf ~B3-ish (commit 2d8a2591a; registro ba0423036).
+- B5.5 = merge on, majors fixados, minors texto pendentes, perf ~B3-ish, ganho B5 revelado artefato (commit 4109206c0).
+- B5.3 = merge off diagnostico (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco B5.5 TERCEIRO — CORRECAO DE DIAGNOSTICO DE TEXTO + DECISAO DE PIVOT (Opcao 1)
+CONTEXTO: relatorio de terceiros (outro agente) recebido apos o bloco RESULTADO. O terceiro confirmou o achado central (CPU redundante / seq_ms), CORRIU o diagnostico de texto (nao e "estado perdido"; e corrupcao de offset do VB), e recomendou Opcao 1 (cache de CPU, batch prematuro). Este bloco registra a evidencia de linha que a auditoria read-only (Comando 2) confirmou, a ressalva minha ao terceiro, e a decisao de pivot.
+
+### Auditoria read-only que confirmou o terceiro (Comando 2, evidencia de linha)
+- m_batchBaseOffset: 3 ocorrencias apenas no arquivo inteiro (390 zerado em BeginStaticBatch; 454 Vertex.Lock usa como offset de destino; 505 RCache.Render usa m_batchBaseOffset + r.vertexOffset). NENHUM "+=" em lugar nenhum. Prova decisiva: dentro do mesmo batch scope, todo flush intermediario faz Lock(...,0) de novo e o memcpy atropela a regiao do VB que o flush anterior ja usou.
+- Gatilho: UICursor.cpp:88 ResetTextureStage(0) toda frame -> forca FlushCurrentBatch (dxUIRender.cpp:60) -> m_batchBaseOffset fica 0 -> proximo flush sobrescreve -> texto pos-cursor corrompido.
+- Semantica do Lock: secao 4 confirmou que o 3o arg do Vertex.Lock e offset de destino no VB em todo o engine (vBase/offset em FLOD, DetailManager, D3DUtils). Lock(...,0) mapeia o inicio.
+- Ponta solta honesta: secao 3 mostrou vOffset USADO no caminho imediato (77/90/99/274/278/364) mas NAO capturou onde vOffset e incrementado/setado. A comparacao "imediato avanca, batch nao" e forte pela secao 2 (batch nao avanca, comprovado) e pelo fato de B3 funcionar visualmente, mas nao provei diretamente o incremento de vOffset. Nao trava o pivot; registrado para nao esconder ponta.
+
+### Correcao do diagnostico de texto (eu estava impreciso; terceiro corrigiu com evidencia)
+- Texto e CUIStaticItem comum com atlas de fonte ESTATICO (secao 6: sem CUIFont::RenderText, sem ResetTextureStage no caminho de fonte). Toda submissao chama SetShader (linhas 237/252), sem excecao.
+- Sumico do texto NAO e perda de estado/shader. E CORRUPCAO DE OFFSET DO VB: m_batchBaseOffset fixo 0 em flush intermediario (cursor / SetScissor / SetAlphaRef) -> segundo flush reescreve a regiao GPU do primeiro -> offsets colidem -> texto pos-cursor vira lixo/UV de atlas na area errada. Sobrevivem rotulos do 1o batch; somem os do 2o (pos-cursor).
+- Isso explica por que B5.4 (preserve-shader) corrigiu majors mas NAO o texto: duas falhas distintas no mesmo batch.
+  - Falha 1 (majors): shader perdido em flush interno do StartPrimitive -> range shader==nullptr -> pulado. CORRIGIDA pela B5.4.
+  - Falha 2 (texto): m_batchBaseOffset nao avanca -> flush intermediario sobrescreve VB. NAO corrigida pela B5.4 (preserve-shader nao toca offset).
+
+### Ressalva ao terceiro (mesma regua; nao cravo ganho sem auditar)
+- GetBaseTextureResolution (secao 5): header NAO tem m_cachedRes/m_resCached; corpo (75-86) faz GetBaseTexture() + get_Width()/get_Height(). Resolucao estatica por shader -> cacheavel SIM. Mas get_Width/get_Height sao getters triviais; o custo real pode estar em GetBaseTexture() (lookup do resource), que NAO auditei ainda.
+- Logo: o "ganho imediato ~5-7 ms" do Patch 1 do terceiro e SUPERESTIMADO ate auditar GetBaseTexture(). O ladrao real de seq_ms (~37 ms) e quase certamente o calculo de vertice (ClipPoly/ClientToScreenScaled/AlignPixel) = Patch 2, nao Patch 1. Prioridade do terceiro (Patch 1 primeiro) pode estar invertida em impacto. Nao cravo; audito GetBaseTexture() antes de dimensionar.
+
+### Decisao de pivot: OPCAO 1 (base B3 + cache de CPU), batch abandonado como frente de performance
+- Racional: B5.5 provou que batch corrigido EMPATA com B3 (seq_ms 36.70 -> 37.46, sem queda com merge on), porque o ladrao e CPU de submissao, nao draw GL. Corrigir offset (Patch 3 do terceiro: m_batchBaseOffset += m_batchUsedVerts apos Unlock) consertaria o texto, mas o batch continuaria empatando com B3 e carregando overhead de ranges/staging/memcpy/flushes-forcados. Zero ganho, mais complexidade.
+- O ganho real e atacar seq_ms direto com cache de CPU (Patch 2, possivelmente Patch 1 junto), e isso NAO precisa do batch — pode ser feito na base B3 (visual 100%, sem Falha 1 nem Falha 2, porque o caminho imediato gerencia offset corretamente).
+- Convergencia com o terceiro: "batch e otimizacao prematura; foque no cache de CPU". Minha leitura tecnica preliminar (Opcao 1) coincide com a dele.
+- Correcao de prioridade em relacao ao terceiro: auditar GetBaseTexture() antes de cravar ganho do Patch 1; Patch 2 e o ganho principal.
+
+### Plano de balas (um por vez, autorizacao em cada escrita/build)
+1. Commit+push SO dos registros (B5.5 RESULTADO + este bloco TERCEIRO), sem codigo. Grava o rastro antes do pivot.
+2. Auditoria read-only de GetBaseTexture() (dimensionar Patch 1 vs Patch 2).
+3. Pivot: restaurar dxUIRender.cpp para estado B3 (desligar XR_UI_STATIC_BATCH / remover batch do caminho), confirmar visual 100% via build.
+4. Primeira bala real: Patch 2 (cache de geometria em CUIStaticItem) sobre B3. Diff auditado -> vai -> build -> mede seq_ms/dialogs_ms.
+5. Patch 1 (cache de resolucao em dxUIShader) junto/se confirmado pela auditoria do passo 2.
+6. Video/sky (preview Load ruido, faixa preta sky): hipotese SECUNDARIA e SEPARADA (shader/textura mutavel de verdade), NAO misturar com texto. Atacar so depois que texto estiver 100% em B3+cache.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash. O pivot VOLTA ao B3 como base; cache e aditivo sobre B3, nao substitui o piso.
+- B5.4 = preserve shader (commit 2d8a2591a; registro ba0423036).
+- B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0; registro bloco RESULTADO + este bloco TERCEIRO).
+- B5.3 = merge off diagnostico (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
