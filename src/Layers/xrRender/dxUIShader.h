@@ -26,5 +26,7 @@ public:
 private:
     ref_shader hShader;
     shared_str baseTexture{ "s_base" };
+    mutable Fvector2 m_cachedBaseRes{};
+    mutable bool m_baseResCached = false;
 };
 } // namespace xray::render::RENDER_NAMESPACE

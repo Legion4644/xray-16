@@ -1339,3 +1339,48 @@ FOCO (1 problema): fechar o ciclo do pivot B3 com numero honesto e visual confir
 - B5.4 = preserve shader (commit 2d8a2591a; registro ba0423036).
 - B5.3 = merge off diagnostico (commit 5e7b5e980).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco PATCH 1 APLICADO — cache de resolucao em dxUIShader, insertion-only, sem cache negativo, sobre B3 confirmado em runtime
+FOCO (1 problema): aplicar Patch 1 (cache de resolucao em dxUIShader) sobre a base B3 validada em runtime, com evidencia de linha e gate deterministico.
+
+### Evidencia da aplicacao (XR_PATCH1_APPLY_V3_EOF, gate PASS)
+- Arquivos modificados: src/Layers/xrRender/dxUIShader.h (+2 linhas), src/Layers/xrRender/dxUIShader.cpp (+11/-1 linhas).
+- Diffstat: h_added=2 h_removed=0 c_added=11 c_removed=1. Total: 13 insertions(+), 1 deletion(-).
+- Metodo: awk insertion-only. Preserva byte-a-byte o corpo original de GetBaseTextureResolution (GetBaseTexture, !texture, res={}, return false) e so INSERE a camada de cache. NAO substitui a funcao inteira.
+- .h: +2 membros mutable apos baseTexture: mutable Fvector2 m_cachedBaseRes{}; mutable bool m_baseResCached = false;
+- .cpp create(): +2 linhas de reset de cache apos hShader.create(sh, tex).
+- .cpp destroy(): one-liner expandida para incluir reset de cache.
+- .cpp GetBaseTextureResolution(): +6 linhas de cache-hit (if m_baseResCached -> res=m_cachedBaseRes -> return true) + 2 linhas de cache-write (m_cachedBaseRes=res; m_baseResCached=true) apos sucesso. Branch !texture retorna false SEM escrever cache (zero cache negativo).
+- Ordem validada no arquivo real: ln_if_cached=3 < ln_read_cache=5 < ln_get_base_texture=9 < ln_if_not_texture=10 < ln_return_false=13 < ln_success_res=16 < ln_cache_write=17 < ln_flag_true=18. func_lines=20. neg_cache=0. neg_flag=0.
+- Copy(): *this = *(dxUIShader*)&_in. Herda o cache junto. Semanticamente correto: Copy replica shader existente, entao o cache do origem e o estado valido do destino. NAO invalida.
+- GetBaseTexture(): const. NAO toca o cache. GetBaseTextureResolution(): nao-const. Escreve o cache. Consistente.
+- GetImGuiTextureId(): NAO tocado neste Patch 1. Caminho ImGui/debug, envolve ponteiro/ID de textura. NAO misturado.
+- DBG-VTX: preservado (2 ocorrencias). NAO removido.
+- operator==: so compara hShader. NAO compara cache. Consistente.
+- batch_markers=0 nos 2 arquivos modificados e nos 5 arquivos do pivot.
+- 5 arquivos do pivot ainda IDENTICO_B3 (304d95777). glBufferUtils.cpp intacto vs HEAD e vs B3. gl_todo=1.
+- HEAD b45bb0f2b SEM commit. tracked_modified=2. patch1_backups=2.
+- Backups: .bak_patch1_dxuishader (2 arquivos, criados apos validacao do tmp e diffstat). Evidencia .bak_patch1_dxuishader.failed_tmp_validation (2 arquivos, mantidos como rastro da tentativa V2 abortada por bug de contador meu).
+
+### Correcao de rastro (honestidade)
+- V1 abortou por bug de validador: rg sem -F para padroes com {} e (), e awk com sintaxe errada (} extra). Nenhum arquivo real alterado.
+- V2 abortou por bug de contador meu: expectativa c_added=23/c_removed=13 (desenhada para substituicao de funcao inteira, mas o awk e insertion-only) + grep '^\+[^+]' que descartava a linha em branco inserida. Nenhum arquivo real alterado (abort antes da secao 7).
+- V3 corrigiu: contador awk '/^\+/ && !/^\+\+/' (inclui '+' nu) + expectativa c_added=11/c_removed=1. PASS.
+- O patch em si estava correto desde o V1. Os aborts foram do validador/contador, nao do codigo.
+
+### Decisao
+- PATCH 1 APLICADO LOCALMENTE sobre B3 confirmado em runtime.
+- Proximo passo: commit+push do Patch 1 (dxUIShader.h/.cpp + este registro). Dispara Actions.
+- Depois: Actions verde -> instala -> 3 prints (confirmar visual nao regrediu) -> GATE de medição (faixa [15,100]/[15,40]) -> compara dialogs_ms/ui_ms/seq_ms/sum_ms contra baseline B3 (25.32/25.51/26.39/28.23 faixa; 23.36/23.54/24.40/26.20 tail5) -> registro PATCH 1 RESULTADO com delta real ou "sem ganho mensuravel".
+- NAO cravo ganho sem medir. Mesma regua do terceiro.
+- Patch 2 (cache de geometria em CUIStaticItem) vem depois, atacando seq_ms ~24-26 ms (o ladrao real de CPU).
+- Ruido do preview: bala separada, depois de Patch 1/2.
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22-26 ms (commit 304d95777; pivot 0675821a4 restaura exatamente estes 5 arquivos). Rollback por hash + backups .bak_pivot_b3.
+- Pivot B3 = 0675821a4. RESULTADO do pivot = b45bb0f2b.
+- Patch 1 = aplicacao local sobre b45bb0f2b. Rollback por .bak_patch1_dxuishader (cp f.bak_patch1_dxuishader f).
+- B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0).
+- B5.4 = preserve shader (commit 2d8a2591a; registro ba0423036).
+- B5.3 = merge off diagnostico (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).

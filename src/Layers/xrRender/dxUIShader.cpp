@@ -7,6 +7,8 @@ void dxUIShader::Copy(IUIShader& _in) { *this = *((dxUIShader*)&_in); }
 void dxUIShader::create(LPCSTR sh, LPCSTR tex)
 {
     hShader.create(sh, tex);
+    m_cachedBaseRes = {};
+    m_baseResCached = false;
     static int s_vtx_dxu = 0; // DBG-VTX-BUILD
     if (s_vtx_dxu < 30 && sh && (strstr(sh, "movie") || strstr(sh, "default") || strstr(sh, "hud") || (tex && strstr(tex, "video"))))
     {
@@ -15,7 +17,7 @@ void dxUIShader::create(LPCSTR sh, LPCSTR tex)
             sh, tex ? tex : "", inited() ? 1 : 0);
     }
 }
-void dxUIShader::destroy() { hShader.destroy(); }
+void dxUIShader::destroy() { hShader.destroy(); m_cachedBaseRes = {}; m_baseResCached = false; }
 
 bool dxUIShader::operator==(const IUIShader& other) const
 {
@@ -74,6 +76,12 @@ xrImTextureData dxUIShader::GetImGuiTextureId()
 
 bool dxUIShader::GetBaseTextureResolution(Fvector2& res)
 {
+    if (m_baseResCached)
+    {
+        res = m_cachedBaseRes;
+        return true;
+    }
+
     const auto texture = GetBaseTexture();
     if (!texture)
     {
@@ -82,6 +90,8 @@ bool dxUIShader::GetBaseTextureResolution(Fvector2& res)
     }
 
     res = { float(texture->get_Width()), float(texture->get_Height()) };
+    m_cachedBaseRes = res;
+    m_baseResCached = true;
     return true;
 }
 } // namespace xray::render::RENDER_NAMESPACE
