@@ -1199,3 +1199,35 @@ CONTEXTO: relatorio de terceiros (outro agente) recebido apos o bloco RESULTADO.
 - B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0; registro bloco RESULTADO + este bloco TERCEIRO).
 - B5.3 = merge off diagnostico (commit 5e7b5e980).
 - B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
+
+## [2026-12-21] Bloco AUDITORIA GetBaseTexture V2 — VEREDITO PATCH 1 vs PATCH 2 + ORDEM DE BALAS
+CONTEXTO: auditoria read-only (Comando XR_GETBASE_AUDIT_V2_EOF) executada apos o bloco TERCEIRO. Objetivo: dimensionar Patch 1 (cache de resolucao em dxUIShader) vs Patch 2 (cache de geometria em CUIStaticItem) com evidencia de linha, nao com achismo do terceiro.
+
+### Fatos de linha confirmados
+- get_Width/get_Height (SH_Texture.h:97/103) retornam m_width/m_height (195/196). Getters triviais de member, nao virtuais, nao caros. O custo de GetBaseTextureResolution NAO esta nos getters.
+- GetBaseTexture (dxUIShader.cpp:25-57) faz travessia pesada por frame: hShader->E[0]->passes[0] -> pass.T -> textures -> pass.constants->get(baseTexture) -> textures[index]. Isso roda em multiplos callers por frame (UIStaticItem::RenderInternal x2, Render, UIFrameWindow, UIFrameLineWnd, UIProgressShape, UITextureMaster). Patch 1 tem alvo REAL.
+- dxUIShader::Copy (linha 6) faz *this = *(dxUIShader*)&_in. Se m_cachedRes/m_resCached forem adicionados, a atribuição copia o cache junto. Semanticamente correto: Copy replica shader existente, entao o cache do origem e o estado valido do destino. Invalidacao: create (linha 7) e destroy (linha 18). Copy NAO invalida — herda.
+- Inputs de geometria do CUIStaticItem mapeados (secao 4): vPos, vSize, hShader, TextureRect, dwColor, eMirrorMode, angle, UI().m_currentPointType, escala global via ClientToScreenScaled/AlignPixel (secao 5). Precedente de invalidacao parcial ja existe: uFlags.flValidTextureRect (header linha 23, usado em RenderInternal linhas 44/128). Patch 2 tem lista de invalidacao clara.
+- Nenhum cache existe ainda (existing_cache_matches=0). Patch 1 e 2 sao aditivos limpos, sem conflito.
+
+### Veredito Patch 1 vs Patch 2
+- Patch 1 (cache resolucao): alvo real (GetBaseTexture travessia), risco BAIXO (local em dxUIShader, invalidacao create/destroy, Copy herda). Ganho REAL mas NAO CRAVADO em ms sem medicao. Depende de quantos callers unicos de GetBaseTextureResolution rodam por frame.
+- Patch 2 (cache geometria): ataca o coracao de seq_ms (ClientToScreenScaled + AlignPixel + UVs + montagem de vertice). Ganho DOMINANTE. Risco MEDIO (chave de cache + invalidacao em escala global). Precedente flValidTextureRect facilita.
+- Correcao ao terceiro: ele colocou Patch 1 como "ganho imediato ~5-7ms". Auditoria confirma alvo real, mas NAO posso cravar 5-7ms sem medir. Patch 2 e o ganho principal, nao Patch 1. Prioridade do terceiro (Patch 1 primeiro) esta certa em RISCO (Patch 1 mais seguro), mas invertida em IMPACTO (Patch 2 maior).
+
+### Decisao de ordem de balas
+1. PIVOT para B3: desligar batch em dxUIRender.cpp (backup/gate). Base visual 100%, sem Falha 1 (shader perdido) nem Falha 2 (m_batchBaseOffset nao avanca). Texto volta a aparecer. Batch abandonado como frente de performance (empata com B3 quando correto).
+2. BALA 1: Patch 1 (cache de resolucao em dxUIShader) sobre B3. Seguro, local, valida o metodo de cache. Build + medicao de seq_ms/dialogs_ms.
+3. BALA 2: Patch 2 (cache de geometria em CUIStaticItem) sobre B3+Patch1. Ganho principal. Build + medicao.
+4. VIDEO/SKY: hipotese SECUNDARIA e SEPARADA (shader/textura mutavel de verdade, movie/video em dxUIShader::create). NAO misturar com texto. Atacar so depois que texto estiver 100% em B3+cache.
+
+### Ressalva honesta sobre o pivot
+- O pivot desliga o batch, entao dialogs_ms volta a ~22ms (B3). Patch 1 e 2 devem trazer isso para baixo. Se nao trouxerem, o ganho real e menor que o ilusorio da B5 (que era artefato de pular draws). Mas o visual estara 100% correto, e o caminho e conhecido.
+- Patch 2 e a aposta real. Se ele funcionar, ataca seq_ms direto e pode levar a 60fps com folga. Se nao, voltamos a B3 e aceitamos ~22ms como piso visual correto, e atacamos por outra via (atlas de UI, menos state changes, cache de clipping).
+
+### Piso de seguranca
+- B3 = visual completo, dialogs_ms ~22 ms (commit 304d95777). Rollback garantido por backup .bak_* + hash. O pivot VOLTA ao B3 como base.
+- B5.4 = preserve shader (commit 2d8a2591a; registro ba0423036).
+- B5.5 = merge on, ganho B5 revelado artefato (commit 4109206c0; registros bloco RESULTADO + TERCEIRO + este AUDITORIA_V2).
+- B5.3 = merge off diagnostico (commit 5e7b5e980).
+- B5.2 = falsificada/revertida (commit 3c87c565b registra reversao).
