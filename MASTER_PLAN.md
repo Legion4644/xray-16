@@ -1643,3 +1643,44 @@ FOCO (1 problema): fechar a seguranca do remoto (rollback do cache quebrado) e r
 - B3 = 304d95777. Observador = 1fc452e9b (gate PASS; aposentado). Cache FALHO = 931e40a70 (fica na historia para forense; branch tip agora = rollback deste commit).
 - Rollback = novo commit sobre 931e40a70, alterando somente UIStaticItem.h/.cpp (para B3) + MASTER_PLAN.md (este bloco).
 - Evidencias no disco (untracked): .bak_patch2_diag_ui_static_item (B3-pristino), .bak_patch2_cache_failed_visual (cache que quebrou), .bak_patch2_cache_pre_observer, .bak_patch2_diag_b3_prebroken, .bak_patch2_diag_broken_enum_insert, diag_patch2_cache_fail_compact.txt, patch2_cache_mismatch_probe.diff (nao aplicado), relatorios deste rollback.
+
+## [2026-12-22] Bloco OPCAO B FECHADA — cache de ponteiro CTexture* em dxUIShader descartado por risco/reward desproporcional; evidencia de scan em option_b_dxu_copy_resptr_check.txt
+FOCO (1 problema): fechar a frente de cache de resolucao/ponteiro em UI com evidencia fria, antes de pivotar para frente de maior impacto.
+
+### Evidencia do scan (option_b_dxu_copy_resptr_check.txt, 689 linhas)
+- Buraco fatal: dxWallMarkArray.cpp:28 reatribui hShader diretamente sem create/destroy:
+    ((dxUIShader*)&*res)->hShader = m_CollideMarks[...];
+  Cache de CTexture* derivado de hShader ficaria stale nesse caminho. Invalidacao "so create/destroy" nao cobre.
+- Copy() faz member-wise assignment (dxUIShader.cpp:6):
+    void dxUIShader::Copy(IUIShader& _in) { *this = *((dxUIShader*)&_in); }
+  Propagaria cache member se adicionado; combina com Buraco 1 para espalhar stale.
+- Blender_Recorder_R2.cpp:225 e Blender_Recorder.cpp:197 modificam dest.T fora de create/destroy (provavelmente offline, mas aumenta superficie).
+- R_constant_table::get() e const lookup (SH_Texture.h:204-205); merge() cria constantes mas e setup-time. Pular constants->get() na traversao cacheada NAO perde side effect obrigatorio.
+- ref_texture = resptr_core<CTexture, resptrcode_texture> (SH_Texture.h:230); _get() retorna ponteiro cru valido enquanto handle vive; handle e resetado via hShader=... no Buraco 1.
+
+### Calculo de custo-beneficio (nao cravado como medido; estimativa por analise de codigo)
+- Traversao GetBaseTextureResolution(): 3-4 dereferences + 1 hash lookup (fast search shared_str) + 1 resptr _get() + 2 get_Width/get_Height (desc_enshure -> check desc_valid -> return campo).
+- Estimativa: 1-5 microseconds por chamada em ARM mobile.
+- ~100 elementos UI/frame => 0.1-0.5ms total.
+- Frame budget baseline B3: dialogs=25.32ms, ui=25.51ms, total=26.08ms.
+- Ganho maximo teorico: 0.4-2% do frame budget.
+- Risco: ja matou Patch 1 (cache em dxUIShader, stale por Copy/shared state) e Patch 2 CACHE (cache de resolucao em CUIStaticItem, stale por desc_update pulado). Terceira tentativa na mesma area com ganho <2% e risco de visual = desproporcional.
+
+### Decisao
+- OPCAO B (cache de ponteiro CTexture* em dxUIShader) FECHADA. Nao implementar.
+- Cache de RESOLUCAO (valor) em CUIStaticItem ja MORTO (H2: desc_update pulado).
+- Cache de RESOLUCAO (valor) em dxUIShader ja MORTO (Patch 1: Copy/shared state stale).
+- Fim da linha para otimizacao de traversao de resolucao de textura UI nesta base.
+
+### Proxima frente (maior impacto, zero risco de visual)
+- Pivot para as alavancas que atacam o frame budget real (25ms), nao a traversao (<0.5ms):
+  1. Draw calls / state changes por elemento UI (SetShader + StartPrimitive + PushPoint + FlushPrimitive x ~100/frame).
+  2. Overdraw / blending de texturas animadas (movie/video/theora) em resolucao alta.
+  3. CPU-side vertex construction (PushPoint com transformacoes).
+  4. Shader compilation / switching (pipeline stalls em mobile GPU).
+- Alinhado com o launcher: pre-compilacao de shaders OpenGL ES + conversao ASTC offline atacam 1 e 4 sem tocar em traversao de textura.
+- Proximo passo UNICO (proximo bloco): profiling dirigido do frame budget UI para confirmar onde os 25ms realmente vao, ANTES de otimizar qualquer coisa. Nao cravar alvo sem medir.
+
+### Piso
+- B3 = 304d95777. Observador = 1fc452e9b. Cache falho = 931e40a70. Rollback/veredito = f4d8f244e.
+- Evidencias no disco: option_b_api_discovery.txt, option_b_include_body_check.txt, option_b_dxu_pass_check.txt, option_b_dxu_copy_resptr_check.txt, diag_patch2_cache_fail_compact.txt, backups .bak_*.
