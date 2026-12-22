@@ -38,7 +38,7 @@ public:
     ui_shader hShader;
 
     void CreateShader(LPCSTR tex, LPCSTR sh = "hud" DELIMITER "default");
-    void SetShader(const ui_shader& sh) { hShader = sh; InvalidateTextureResolutionCache(); };
+    void SetShader(const ui_shader& sh) { hShader = sh; };
     void Init(LPCSTR tex, LPCSTR sh, float left, float top);
     void Render();
     void Render(float angle);
@@ -74,8 +74,4 @@ public:
 private:
     void RenderInternal(const Fvector2& pos);
     void RenderInternal(float angle);
-    void InvalidateTextureResolutionCache();
-    bool GetCachedTextureResolution(Fvector2& ts);
-    Fvector2 m_cachedTs{};
-    bool m_cacheValid = false;
 };

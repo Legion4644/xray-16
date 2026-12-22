@@ -1609,3 +1609,37 @@ FOCO (1 problema): versionar o cache real do item, com as 3 camadas de seguranca
 - Observador = 1fc452e9b (no remoto; gate PASS; aposentado em favor do cache).
 - Patch 2 CACHE = novo commit sobre 1fc452e9b, alterando somente UIStaticItem.h/.cpp + MASTER_PLAN.md.
 - Rollback local do cache: cp src/xrUICore/Static/UIStaticItem.h.bak_patch2_cache_pre_observer src/xrUICore/Static/UIStaticItem.h; cp src/xrUICore/Static/UIStaticItem.cpp.bak_patch2_cache_pre_observer src/xrUICore/Static/UIStaticItem.cpp.
+
+## [2026-12-22] Bloco PATCH 2 CACHE RESULTADO FAIL + OPENCODE VEREDITO FINAL — causa H2 confirmada via disco; Opcao B VIABEL; H1/H4 refutadas; rollback versionado
+FOCO (1 problema): fechar a seguranca do remoto (rollback do cache quebrado) e registrar o veredito frio do Opencode que varreu o disco vivo, antes de qualquer nova frente de otimizacao.
+
+### Fonte e metodo do diagnostico (correcao de processo)
+- Auditoria anterior ficou presa em bolha de `git show` de 2 commits e nao varreu call sites; por isso H1/H4 morreram em inconclusiva. Culpa minha: impus "leia sempre git show, nunca disco" para proteger a forense do UIStaticItem quebrado, mas a regra vazou para todo o repo.
+- Auditoria final (esta): regra dividida. UIStaticItem.h/.cpp quebrado lido via `git show 931e40a70:` (nao existe mais no disco, rollback local). TODO o resto varrido no DISCO VIVO com rg. Sincronizacao confirmada (HEAD=remote=931e40a70 no momento da leitura do cache; working tree ja em B3).
+
+### Runtime do cache (build 931e40a70)
+- [DBG-ITEMCACHE] online presente; summary calls=22528 hit=22515 miss=12 inv=0; sem crash. Visual: menu quebrado (faixas/quadrado preto). Hit alto + inv=0 + visual quebrado = cache funcionando como projetado mas suprimindo side effect obrigatorio.
+
+### Veredito por hipotese (evidencia arquivo:linha DO DISCO, exceto cache quebrado via git show)
+- MESTRE (probe envenena cache): ordem CONFIRMADA (UIStaticItem.cpp:248 Render() chama GetCachedTextureResolution(vtx_ts) antes de RenderInternal :261). VALOR REFUTADO: probe guardava o MESMO resultado de fetch fresco. ERRO MEU DE INFERENCIA registrado: confundi ordem suspeita com valor errado; o probe era sintoma, nao doenca.
+- H2 side effect: CONFIRMADA = CAUSA RAIZ. GetBaseTextureResolution (dxUIShader.cpp:75) -> texture->get_Width/get_Height (:84) -> desc_enshure (SH_Texture.h:99/105) -> desc_update quando !desc_valid (:146-149). desc_update (SH_Texture.cpp:334-344) muta o MESMO objeto CTexture (desc_cache=pSurface, m_width/m_height in-place); apply_seq (:141/146) e Load (:164) reatribuem pSurface/desc_cache do mesmo objeto, sem realocar CTexture. Com hit, GetBaseTextureResolution nao roda todo frame -> desc_update PULADO -> superficies video/theora/sequencia desatualizadas -> menu quebrado.
+- H1 copy/move: REFUTADA. Nenhum call site de copia POR VALOR de CUIStaticItem entre itens renderizados. Membros por valor embutidos (UIStatic.h:112) sao composicao, nao copia de estado. Lacuna menor anotada: varri call sites de CUIStaticItem, nao de CUIStatic; mas irrelevante para a Opcao B (ver abaixo).
+- H4 slot/stream: REFUTADA. Nenhuma reatribuicao de textures[index].second fora de create(). NUANCE: o Opencode misturou terminologia (dxUIShader::create da camada render vs CUIStaticItem::CreateShader da camada UI sao classes distintas), mas a conclusao de estabilidade do slot esta sustentada pela varredura de disco e e a que importa.
+
+### Por que a Opcao B e inerentemente robusta (insight que reduz risco residual)
+- Opcao B = cachear SO o CTexture* resolvido (pula traversao cara constants->get/_get/samp.index/textures[].second._get()), mas SEMPRE chamar get_Width/get_Height no ponteiro cacheado.
+- Side effect desc_update preservado 100% (get_Width roda todo frame). Ponteiro estavel (H4 refutada: slot nao muda fora de create; create invalida).
+- Mesmo se houvesse copia por valor propagando o ponteiro cacheado (H1), o pior caso ainda produz ponteiro CORRETO (slot estavel) E o side effect nunca e pulado. Logo a Opcao B NAO depende de invalidacao perfeita, ao contrario do cache de resolucao puro que quebrava.
+
+### Correcao ao "conserto minimo" sugerido pela auditoria
+- "Nao popular cache via probe / forcar miss antes de RenderInternal" e INSUFICIENTE: mesmo sem o probe tocar o cache, o proprio RenderInternal da hit e pula desc_update. A doenca e H2 em qualquer hit.
+- Unicas vias honestas: (1) SEM CACHE = B3 (sem ganho, seguro, estado atual do working tree); (2) OPCAO B (ganho conservador: so a traversao de resolucao, side effect intacto). NAO ha via de cache de RESOLUCAO (valor) segura para textura dinamica.
+
+### Decisao
+- Cache de RESOLUCAO em CUIStaticItem MORTO para textura dinamica (H2). ROLLBACK versionado neste commit (UIStaticItem = B3 puro).
+- Proximo problema UNICO (proximo bloco): codar a OPCAO B (cache de PONTEIRO CTexture*, sempre get_Width/get_Height), com invalidacao em CreateShader/SetShader/Init, gate visual OBRIGATORIO no build, e mediacao de ganho vs baseline B3. NAO misturar com este rollback. NAO cravo ganho sem medir; NAO cravo seguranca sem gate visual.
+
+### Piso de seguranca
+- B3 = 304d95777. Observador = 1fc452e9b (gate PASS; aposentado). Cache FALHO = 931e40a70 (fica na historia para forense; branch tip agora = rollback deste commit).
+- Rollback = novo commit sobre 931e40a70, alterando somente UIStaticItem.h/.cpp (para B3) + MASTER_PLAN.md (este bloco).
+- Evidencias no disco (untracked): .bak_patch2_diag_ui_static_item (B3-pristino), .bak_patch2_cache_failed_visual (cache que quebrou), .bak_patch2_cache_pre_observer, .bak_patch2_diag_b3_prebroken, .bak_patch2_diag_broken_enum_insert, diag_patch2_cache_fail_compact.txt, patch2_cache_mismatch_probe.diff (nao aplicado), relatorios deste rollback.
