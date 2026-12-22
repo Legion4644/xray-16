@@ -1,4 +1,17 @@
 #include "stdafx.h"
+
+// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames.
+#ifndef XR_MENU_DIAG_BUDGET
+#define XR_MENU_DIAG_BUDGET 5
+#endif
+static int xr_menu_diag_budget = XR_MENU_DIAG_BUDGET;
+#define XR_MENU_DIAG_ONCE(...)                     \
+    do {                                           \
+        if (xr_menu_diag_budget > 0) {             \
+            --xr_menu_diag_budget;                 \
+            Msg(__VA_ARGS__);                      \
+        }                                          \
+    } while (0)
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/Environment.h"
 #include "Layers/xrRender/dxEnvironmentRender.h"
@@ -29,7 +42,7 @@ void CRenderTarget::ensure_g_menu_valid()
 {
 #if GL_MENU_DIAG
     bool was_invalid = !g_menu;
-    Msg("[GL_MENU_DIAG] ensure_g_menu_valid: g_menu %s (vb_stride=%u)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] ensure_g_menu_valid: g_menu %s (vb_stride=%u)",
         g_menu ? "valid" : "INVALID", g_menu ? g_menu->vb_stride : 0);
 #endif
 
@@ -39,14 +52,14 @@ void CRenderTarget::ensure_g_menu_valid()
         g_menu.create(s_TL_decl, RImplementation.Vertex.Buffer(), RImplementation.QuadIB);
 
 #if GL_MENU_DIAG
-        Msg("[GL_MENU_DIAG] ensure_g_menu_valid: FIX APPLIED - created g_menu with GL-compatible decl (vb_stride=%u)",
+        XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] ensure_g_menu_valid: FIX APPLIED - created g_menu with GL-compatible decl (vb_stride=%u)",
             g_menu ? g_menu->vb_stride : 0);
 #endif
     }
 #if GL_MENU_DIAG
     else
     {
-        Msg("[GL_MENU_DIAG] ensure_g_menu_valid: g_menu already valid, no fix needed");
+        XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] ensure_g_menu_valid: g_menu already valid, no fix needed");
     }
 #endif
 }

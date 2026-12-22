@@ -1,5 +1,18 @@
 #include "stdafx.h"
 
+// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames.
+#ifndef XR_MENU_DIAG_BUDGET
+#define XR_MENU_DIAG_BUDGET 5
+#endif
+static int xr_menu_diag_budget = XR_MENU_DIAG_BUDGET;
+#define XR_MENU_DIAG_ONCE(...)                     \
+    do {                                           \
+        if (xr_menu_diag_budget > 0) {             \
+            --xr_menu_diag_budget;                 \
+            Msg(__VA_ARGS__);                      \
+        }                                          \
+    } while (0)
+
 // Temporary diagnostics for GL menu rendering
 #define GL_MENU_DIAG 1
 
@@ -17,7 +30,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
 #if GL_MENU_DIAG
     GLint fbo_before = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_before);
-    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,rt,zb) ENTRY: req_w=%u req_h=%u color0=%s color1=%s color2=%s depth=%s FBO_before=%u",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] u_setrt(rt,rt,rt,zb) ENTRY: req_w=%u req_h=%u color0=%s color1=%s color2=%s depth=%s FBO_before=%u",
         dwWidth[cmd_list.context_id], dwHeight[cmd_list.context_id],
         _1 ? "valid" : "NULL", _2 ? "valid" : "NULL", _3 ? "valid" : "NULL",
         _zb ? "valid" : "NULL", fbo_before);
@@ -112,7 +125,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
 #if GL_MENU_DIAG
     GLint fbo_after = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_after);
-    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,rt,zb) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] u_setrt(rt,rt,rt,zb) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
         fbo_after, status, GL_FRAMEBUFFER_COMPLETE);
 #endif
 }
@@ -129,7 +142,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
 #if GL_MENU_DIAG
     GLint fbo_before = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_before);
-    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,zb) ENTRY: req_w=%u req_h=%u color0=%s color1=%s depth=%s FBO_before=%u",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] u_setrt(rt,rt,zb) ENTRY: req_w=%u req_h=%u color0=%s color1=%s depth=%s FBO_before=%u",
         dwWidth[cmd_list.context_id], dwHeight[cmd_list.context_id],
         _1 ? "valid" : "NULL", _2 ? "valid" : "NULL", _zb ? "valid" : "NULL", fbo_before);
 #endif
@@ -202,7 +215,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
 #if GL_MENU_DIAG
     GLint fbo_after = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_after);
-    Msg("[GL_MENU_DIAG] u_setrt(rt,rt,zb) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] u_setrt(rt,rt,zb) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
         fbo_after, status, GL_FRAMEBUFFER_COMPLETE);
 #endif
 }
@@ -226,7 +239,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, u32 W, u32 H, GLuint _1, GLuint 
 #if GL_MENU_DIAG
     GLint fbo_before = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_before);
-    Msg("[GL_MENU_DIAG] u_setrt(W,H,GLuints) ENTRY: W=%u H=%u RT0=%u RT1=%u RT2=%u ZB=%u FBO_before=%u",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] u_setrt(W,H,GLuints) ENTRY: W=%u H=%u RT0=%u RT1=%u RT2=%u ZB=%u FBO_before=%u",
         W, H, _1, _2, _3, zb, fbo_before);
 #endif
 
@@ -246,7 +259,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, u32 W, u32 H, GLuint _1, GLuint 
 #if GL_MENU_DIAG
     GLint fbo_after = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_after);
-    Msg("[GL_MENU_DIAG] u_setrt(W,H,GLuints) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] u_setrt(W,H,GLuints) EXIT: FBO_after=%u status=0x%X (COMPLETE=0x%X)",
         fbo_after, status, GL_FRAMEBUFFER_COMPLETE);
 #endif
 }
