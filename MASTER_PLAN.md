@@ -1684,3 +1684,30 @@ FOCO (1 problema): fechar a frente de cache de resolucao/ponteiro em UI com evid
 ### Piso
 - B3 = 304d95777. Observador = 1fc452e9b. Cache falho = 931e40a70. Rollback/veredito = f4d8f244e.
 - Evidencias no disco: option_b_api_discovery.txt, option_b_include_body_check.txt, option_b_dxu_pass_check.txt, option_b_dxu_copy_resptr_check.txt, diag_patch2_cache_fail_compact.txt, backups .bak_*.
+
+## [2026-12-22] Bloco MEDICAO ORIGEM CONFIRMADA — Opencode fechou origem das tags UI_MS/MENU_MS/SUBMS/PHASEMS no src atual; TRACY_ATIVO=NAO no Android; recomendacao A (reusar tags existentes); proximo bloco = instalar APK do rollback e coletar metricas
+FOCO (1 problema): registrar o veredito frio do Opencode que confirma a baseline B3 como metodo replicavel (nao registro solto), antes de medir.
+
+### Veredito Opencode (read-only, disco vivo, HEAD/remote c37f72fde, working tree limpo)
+- Q1 origem das tags (todas PRESENTES no src atual, emitem a cada 1s, sem alterar render):
+  - UI_MS: src/xrGame/MainMenu.cpp:551. Contexto: loop de UI do menu principal. Campos: ppstart_ms, dialogs_ms, font_ms, ppstop_ms, ui_total_ms.
+  - MENU_MS: src/Layers/xrRender_R2/r2_R_render.cpp:212. Contexto: render de menu (R2). Campos: ui_ms, pp_ms, comp_ms, total_ms, menu_draws, menu_verts, texbinds, setrt, statechg.
+  - SUBMS: src/xrEngine/device.cpp:304. Contexto: sequencia/frame do device. Campos: seq_ms, mid_ms, tail_ms, sum_ms.
+  - PHASEMS: src/xrEngine/device.cpp:374. Contexto: phase meter do device (DoRender). Condicao: phase_meter_enabled (rsShowFPS ou -phase_meter). Campos: total_ms, seqframe_ms, dorender_ms, rest_ms.
+- Q2 TRACY_ATIVO = NAO. Evidencia: CMakeLists.txt:23 option(XRAY_ENABLE_TRACY ... OFF); cmake/XRay.Build.cmake:20 define TRACY_ENABLE somente se XRAY_ENABLE_TRACY verdadeiro; sem override Android; entry_point.cpp:47 usa #ifdef TRACY_ENABLE (sem efeito sem a flag). Build Android compila com Tracy desligado por padrao.
+- Q3 RECOMENDACAO: A. Reusar as tags existentes UI_MS/MENU_MS/SUBMS/PHASEMS. Ja estao no src, emitem a cada 1s sem alterar render/visual, e sao exatamente a fonte das metricas oficiais da baseline B3. Tracy inativo no Android (B exigiria tocar build); C adicionaria novo risco de alterar render. A tem menor risco e maior fidelidade a B3.
+
+### O que isso muda
+- A baseline B3 (dialogs=25.32 / ui=25.51 / total=26.08 / seq=26.39 / sum=28.23; tail5 23.36 / 23.54 / 24.07 / 24.40 / 26.20) deixa de ser "registro solto" e passa a ser METODO REPLICAIVEL: rodar o build B3 puro, navegar nos menus por >=1s, extrair as quatro tags, comparar contra os numeros registrados.
+- Confirmado por amostras de log antigo: [UI_MS] dialogs_ms=25.50 ui_total_ms=25.51; [MENU_MS] ui_ms=25.32 total_ms=25.90; [SUBMS] sum_ms=26.08; [PHASEMS] dorender_ms=28.23.
+
+### Dependencia de seguranca antes de medir
+- Para medir o B3 puro, o APK instalado deve ser o do rollback (f4d8f244e / c37f72fde, equivalentes em codigo; so o MP mudou). O APK atualmente instalado e o do cache quebrado (931e40a70). Coletar contra o APK do cache mediria o cache, nao o B3.
+- Ordem obrigatoria: (1) registrar este veredito (doc-only, este commit); (2) usuario instala APK do rollback via Actions verde; (3) proximo bloco: coleta de metricas com as tags existentes, comparando contra a baseline.
+
+### Proximo passo UNICO (proximo bloco, apos instalar APK do rollback)
+- Coletar [UI_MS]/[MENU_MS]/[SUBMS]/[PHASEMS] do build B3 puro instalado, navegar main/Load/Options por >=1s, extrair as metricas, comparar contra a baseline registrada. NAO cravar delta sem confirmar que o APK medido e o rollback B3. NAO otimizar antes de saber onde os 25ms vao.
+
+### Piso
+- B3 = 304d95777. Observador = 1fc452e9b. Cache falho = 931e40a70. Rollback/veredito = f4d8f244e. Opcao B fechada = c37f72fde. Este bloco = novo commit doc-only sobre c37f72fde, alterando somente MASTER_PLAN.md.
+- Evidencias no disco: tracy_and_baseline_origin.txt, profiling_discovery.txt, option_b_dxu_copy_resptr_check.txt, option_b_dxu_pass_check.txt, option_b_include_body_check.txt, option_b_api_discovery.txt, diag_patch2_cache_fail_compact.txt, backups .bak_*.

@@ -1,5 +1,18 @@
 #include "stdafx.h"
 
+// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames.
+#ifndef XR_MENU_DIAG_BUDGET
+#define XR_MENU_DIAG_BUDGET 5
+#endif
+static int xr_menu_diag_budget = XR_MENU_DIAG_BUDGET;
+#define XR_MENU_DIAG_ONCE(...)                     \
+    do {                                           \
+        if (xr_menu_diag_budget > 0) {             \
+            --xr_menu_diag_budget;                 \
+            Msg(__VA_ARGS__);                      \
+        }                                          \
+    } while (0)
+
 #if defined(XRAY_PIXELREAD_DEBUG)
 extern void pixelread_dump_precombine(unsigned int, int, int);
 extern void pixelread_dump_postcombine(unsigned int, int, int);
@@ -59,24 +72,24 @@ void CRender::RenderMenu()
 
 #if GL_MENU_DIAG
     // --- RenderMenu entry diagnostics ---
-    Msg("[GL_MENU_DIAG] RenderMenu: START");
-    Msg("[GL_MENU_DIAG]   rt_Generic_0: %s (surf=%u)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] RenderMenu: START");
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   rt_Generic_0: %s (surf=%u)",
         Target->rt_Generic_0 ? "valid" : "NULL",
         Target->rt_Generic_0 ? Target->rt_Generic_0->pRT : 0);
-    Msg("[GL_MENU_DIAG]   rt_Generic_1: %s (surf=%u)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   rt_Generic_1: %s (surf=%u)",
         Target->rt_Generic_1 ? "valid" : "NULL",
         Target->rt_Generic_1 ? Target->rt_Generic_1->pRT : 0);
-    Msg("[GL_MENU_DIAG]   rt_Base_Depth: %s (surf=%u)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   rt_Base_Depth: %s (surf=%u)",
         Target->rt_Base_Depth ? "valid" : "NULL",
         Target->rt_Base_Depth ? Target->rt_Base_Depth->pZRT : 0);
-    Msg("[GL_MENU_DIAG]   s_menu: %s",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   s_menu: %s",
         Target->s_menu ? "loaded" : "NULL");
-    Msg("[GL_MENU_DIAG]   g_menu: %s (vb_stride=%u)",
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   g_menu: %s (vb_stride=%u)",
         Target->g_menu ? "created" : "NULL",
         Target->g_menu ? Target->g_menu->vb_stride : 0);
-    Msg("[GL_MENU_DIAG]   get_base_rt(): %u", Target->get_base_rt());
-    Msg("[GL_MENU_DIAG]   get_base_zb(): %u", Target->get_base_zb());
-    Msg("[GL_MENU_DIAG]   Device.dwWidth=%u, dwHeight=%u", Device.dwWidth, Device.dwHeight);
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   get_base_rt(): %u", Target->get_base_rt());
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   get_base_zb(): %u", Target->get_base_zb());
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG]   Device.dwWidth=%u, dwHeight=%u", Device.dwWidth, Device.dwHeight);
 #endif
 
     //	Globals
@@ -93,7 +106,7 @@ void CRender::RenderMenu()
     const auto menu_t1 = std::chrono::steady_clock::now();
 #endif
 #if GL_MENU_DIAG
-    Msg("[GL_MENU_DIAG] After Main Render u_setrt: FBO bound check in GL backend");
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] After Main Render u_setrt: FBO bound check in GL backend");
 #endif
     // Distort
     {
@@ -105,11 +118,11 @@ void CRender::RenderMenu()
     const auto menu_t2 = std::chrono::steady_clock::now();
 #endif
 #if GL_MENU_DIAG
-    Msg("[GL_MENU_DIAG] After Distort u_setrt: FBO bound check in GL backend");
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] After Distort u_setrt: FBO bound check in GL backend");
 #endif
 
 #if GL_MENU_DIAG
-    Msg("[GL_MENU_DIAG] Before Actual Display u_setrt(base_rt, base_zb)");
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] Before Actual Display u_setrt(base_rt, base_zb)");
 #endif
 
     // [GL_MENU_DIAG] Ensure g_menu is valid for GL (lazy fix after CRenderTarget construction)
@@ -120,7 +133,7 @@ void CRender::RenderMenu()
     // Actual Display
     Target->u_setrt(RCache, Device.dwWidth, Device.dwHeight, Target->get_base_rt(), 0, 0, Target->get_base_zb());
 #if GL_MENU_DIAG
-    Msg("[GL_MENU_DIAG] After Actual Display u_setrt: FBO bound check in GL backend");
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] After Actual Display u_setrt: FBO bound check in GL backend");
 #endif
     RCache.set_Shader(Target->s_menu);
     RCache.set_Geometry(Target->g_menu);
@@ -138,7 +151,7 @@ void CRender::RenderMenu()
                     break;
                 }
             }
-            Msg("[COMPOSITE] frame=%u s_menu=%p T_sz=%d stage0_tex=%p(%s) rt_G0=%p rt_G1=%p base=%p",
+            XR_MENU_DIAG_ONCE("[COMPOSITE] frame=%u s_menu=%p T_sz=%d stage0_tex=%p(%s) rt_G0=%p rt_G1=%p base=%p",
                 Device.dwFrame, (void*)(Target->s_menu._get()), p->T ? (int)p->T->size() : 0,
                 (void*)stage0_tex, stage0_tex ? stage0_tex->cName.c_str() : "NULL",
                 (void*)Target->rt_Generic_0._get(), (void*)Target->rt_Generic_1._get(),
@@ -181,7 +194,7 @@ void CRender::RenderMenu()
 #endif
     RImplementation.Vertex.Unlock(4, Target->g_menu->vb_stride);
 #if GL_MENU_DIAG
-    Msg("[GL_MENU_DIAG] RenderMenu: END (draw call issued)");
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] RenderMenu: END (draw call issued)");
 #endif
     RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 #if XR_MENU_PHASE_PROBES

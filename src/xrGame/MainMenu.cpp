@@ -2,6 +2,19 @@
 
 #include <chrono>
 
+// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames.
+#ifndef XR_MENU_DIAG_BUDGET
+#define XR_MENU_DIAG_BUDGET 5
+#endif
+static int xr_menu_diag_budget = XR_MENU_DIAG_BUDGET;
+#define XR_MENU_DIAG_ONCE(...)                     \
+    do {                                           \
+        if (xr_menu_diag_budget > 0) {             \
+            --xr_menu_diag_budget;                 \
+            Msg(__VA_ARGS__);                      \
+        }                                          \
+    } while (0)
+
 #ifndef XR_UI_PHASE_PROBES
 #   define XR_UI_PHASE_PROBES 1
 #endif
@@ -480,7 +493,7 @@ void CMainMenu::OnRender()
     if (m_Flags.test(flGameSaveScreenshot))
         return;
 
-    Msg("[PP_GATE] frame=%u b_shniaganeed_pp=%d", Device.dwFrame, b_shniaganeed_pp);
+    XR_MENU_DIAG_ONCE("[PP_GATE] frame=%u b_shniaganeed_pp=%d", Device.dwFrame, b_shniaganeed_pp);
 
     GEnv.Render->RenderMenu();
     if (!OnRenderPPUI_query())
