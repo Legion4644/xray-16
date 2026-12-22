@@ -1,12 +1,71 @@
 #include "stdafx.h"
+
+// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames per call site (Unity-safe).
+#ifndef XR_MENU_DIAG_BUDGET
+#define XR_MENU_DIAG_BUDGET 5
+#endif
+#ifndef XR_MENU_DIAG_ONCE
+#define XR_MENU_DIAG_ONCE(...)                     \
+    do {                                           \
+        static int xr_menu_diag_budget_local = XR_MENU_DIAG_BUDGET; \
+        if (xr_menu_diag_budget_local > 0) {       \
+            --xr_menu_diag_budget_local;           \
+            Msg(__VA_ARGS__);                      \
+        }                                          \
+    } while (0)
+#endif
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/Environment.h"
 #include "Layers/xrRender/dxEnvironmentRender.h"
+
+// Temporary diagnostics for GL menu rendering
+#define GL_MENU_DIAG 1
 
 #define STENCIL_CULL 0
 
 namespace xray::render::RENDER_NAMESPACE
 {
+
+// [GL_MENU_DIAG] GL-compatible vertex declaration for FVF::TL (v_TL layout)
+// Matches res/gamedata/shaders/gl/iostructs/v_tl.h:
+//   layout(location = POSITION)  in float4 v_TL_P;      -> POSITIONT (loc 3)
+//   layout(location = TEXCOORD0) in float2 v_TL_Tex0;   -> TEXCOORD0 (loc 8)
+//   layout(location = COLOR)     in float4 v_TL_Color;  -> COLOR (loc 0)
+// FVF::TL struct: Fvector4 p; u32 color; Fvector2 uv; (size = 16+4+8 = 28 bytes)
+static const D3DVERTEXELEMENT9 s_TL_decl[] =
+{
+    { 0, 0,  D3DDECLTYPE_FLOAT4,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITIONT, 0 },
+    { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR,     0 },
+    { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD,  0 },
+    D3DDECL_END()
+};
+
+void CRenderTarget::ensure_g_menu_valid()
+{
+#if GL_MENU_DIAG
+    bool was_invalid = !g_menu;
+    XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] ensure_g_menu_valid: g_menu %s (vb_stride=%u)",
+        g_menu ? "valid" : "INVALID", g_menu ? g_menu->vb_stride : 0);
+#endif
+
+    if (!g_menu)
+    {
+        // Create using vertex declaration (GL-compatible) instead of FVF code
+        g_menu.create(s_TL_decl, RImplementation.Vertex.Buffer(), RImplementation.QuadIB);
+
+#if GL_MENU_DIAG
+        XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] ensure_g_menu_valid: FIX APPLIED - created g_menu with GL-compatible decl (vb_stride=%u)",
+            g_menu ? g_menu->vb_stride : 0);
+#endif
+    }
+#if GL_MENU_DIAG
+    else
+    {
+        XR_MENU_DIAG_ONCE("[GL_MENU_DIAG] ensure_g_menu_valid: g_menu already valid, no fix needed");
+    }
+#endif
+}
+
 float hclip(float v, float dim) { return 2.f * v / dim - 1.f; }
 
 void CRenderTarget::phase_combine()

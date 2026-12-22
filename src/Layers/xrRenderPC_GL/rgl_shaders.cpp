@@ -1,11 +1,15 @@
 #include "stdafx.h"
-#ifdef XR_PLATFORM_WEB
+#if defined(XR_PLATFORM_WEB) || defined(XR_PLATFORM_GLES)
 #include "rgl_essl_web.h"
 #endif
 #include "r2.h"
 
 #include "Layers/xrRender/ShaderResourceTraits.h"
 #include "xrCore/FileCRC32.h"
+#include <cstring>
+#include <fstream>
+#include <string>
+
 
 namespace xray::render::RENDER_NAMESPACE
 {
@@ -227,7 +231,7 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
         sh_name.append(option);
     };
 
-#ifdef XR_PLATFORM_WEB
+#if defined(XR_PLATFORM_WEB) || defined(XR_PLATFORM_GLES)
     options.add("#version 300 es");
 #else
     options.add("#version 410");
@@ -419,11 +423,16 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
     appendShaderOption(o.gbuffer_opt, "GBUFFER_OPTIMIZATION", "1");
 
     // Shader Model 4.1
-#if !defined(XR_PLATFORM_APPLE) && !defined(XR_PLATFORM_WEB) // WebGL2 has no textureGatherOffset either
+#if !defined(XR_PLATFORM_APPLE) && !defined(XR_PLATFORM_WEB) && !defined(XR_PLATFORM_GLES) // WebGL2 has no textureGatherOffset either
     appendShaderOption(o.dx11_sm4_1, "SM_4_1", "1");
     // Despite the fact that glsl 4.1 is claimed to be supported on macOS,
     // the issue is that gatherTextureOffset requires compile-time constant offset argument.
     // So it is more handy to disable its use for mac as for now.
+#endif
+
+#if defined(XR_PLATFORM_GLES)
+    // Android/GLES: force manual shadow gather path and avoid textureGather.
+    appendShaderOption(true, "PS_4", "1");
 #endif
 
     // Minmax SM
@@ -540,6 +549,7 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
 #ifdef DEBUG
                         Log("* Loading shader:", full_path);
 #endif
+                        Msg("SHADERCACHEHIT: %s", filename);
                         program = create_shader(pTarget, (pcstr*)file->pointer(), file->elapsed(), filename, result, &binaryFormat);
                     }
                 }
@@ -559,13 +569,53 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
         sources.compile(fs, options);
 
         // Compile the shader from sources
-#ifdef XR_PLATFORM_WEB
+#if defined(XR_PLATFORM_WEB) || defined(XR_PLATFORM_GLES)
         std::string joined;
         for (size_t i = 0; i < sources.length(); ++i)
             joined += sources.get()[i];
         const std::string essl = essl::rewrite(joined, pTarget[0] == 'v');
+        {
+            std::ifstream gate("/storage/emulated/0/XRay/render_diag.txt");
+            if (gate.good())
+            {                const bool interesting =
+                    strstr(name, "accum_omni_unshadowed") != nullptr ||
+                    strstr(name, "deffer_base_bump") != nullptr ||
+                    strstr(name, "accum_volume") != nullptr ||
+                    strstr(name, "yuv2rgb") != nullptr ||
+                    strstr(name, "hud_movie") != nullptr ||
+                    strstr(name, "hud_default") != nullptr ||
+                    strstr(name, "stub_default") != nullptr ||
+                    strstr(name, "stub_notransform_t") != nullptr; // DBG-VTX-BUILD
+                if (interesting)
+                {
+                    std::string safetag(name);
+                    for (char &ch : safetag)
+                        if (ch == '/' || ch == 92)
+                            ch = '_';
+                    safetag += ".";
+                    safetag += pTarget;
+                    const std::string base = "/storage/emulated/0/XRay/logs/shaderdump_" + safetag;
+                    std::ofstream(base + ".joined.txt") << joined;
+                    std::ofstream(base + ".essl.txt") << essl;
+                    Msg("SHADERDUMP: %s", safetag.c_str());
+                }
+            }
+        }
+
         pcstr esslSource = essl.c_str();
         program = create_shader(pTarget, &esslSource, 1, filename, result, nullptr);
+        static int s_vtx_shader_log = 0; // DBG-VTX-BUILD
+        const bool vtx_interesting =
+            name && (strstr(name, "yuv2rgb") || strstr(name, "hud_movie") || strstr(name, "hud_default") ||
+                     strstr(name, "stub_default") || strstr(name, "stub_notransform_t"));
+        if (s_vtx_shader_log < 40 && vtx_interesting)
+        {
+            ++s_vtx_shader_log;
+            if (program)
+                Msg("* SHADERCOMPILED name=%s target=%s program=%u", name, pTarget ? pTarget : "", (unsigned)program);
+            else
+                Msg("! SHADERCOMPILEFAIL name=%s target=%s program=0", name, pTarget ? pTarget : "");
+        }
 #else
         program = create_shader(pTarget, sources.get(), sources.length(), filename, result, nullptr);
 #endif

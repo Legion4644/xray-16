@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - android-port
+      - android-port-glrender
       - dev
   pull_request:
   workflow_dispatch:
@@ -24,7 +25,18 @@ jobs:
           submodules: recursive
 
       - name: Install host tools for LuaJIT
-        run: sudo apt-get update -qq && sudo apt-get install -qq -y build-essential
+        run: |
+          if command -v gcc >/dev/null 2>&1 && command -v g++ >/dev/null 2>&1 && command -v make >/dev/null 2>&1; then
+            echo "Host toolchain (gcc/g++/make) already present; skipping apt install."
+            exit 0
+          fi
+          echo "Host toolchain missing; attempting apt install with network tolerance."
+          sudo apt-get update -qq || echo "WARN: apt-get update partial failure (transient network); continuing."
+          sudo apt-get install -qq -y --no-install-recommends build-essential || {
+            echo "ERROR: could not install build-essential and host toolchain is missing."
+            echo "gcc:$(command -v gcc || echo none) g++:$(command -v g++ || echo none) make:$(command -v make || echo none)"
+            exit 1
+          }
 
       - name: Setup NDK
         uses: nttld/setup-ndk@v1
@@ -47,7 +59,9 @@ jobs:
             -DXRAY_USE_LUAJIT=ON \
             -DCMAKE_UNITY_BUILD=ON \
             -DCMAKE_SHARED_LINKER_FLAGS="-lGLESv3 -lGLESv2 -lGLESv1_CM -lEGL -llog -landroid" \
-            -DCMAKE_INSTALL_PREFIX="${PWD}/install-android"
+            -DCMAKE_INSTALL_PREFIX="${PWD}/install-android" \
+            -DXR_ANDROID_GLRENDER=${{ github.ref_name == 'android-port-glrender' && 'ON' || 'OFF' }} \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
       - name: Build
         run: cmake --build build-android --config ReleaseMasterGold --parallel 4
@@ -63,6 +77,21 @@ jobs:
         with:
           name: android-arm64-v8a
           path: dist/arm64-v8a
+          if-no-files-found: warn
+
+      - name: Collect debug symbols
+        if: github.ref_name == 'android-port-glrender'
+        run: |
+          mkdir -p dist/glrender-symbols
+          find build-android bin -type f -name '*.so' -print -exec cp -n {} dist/glrender-symbols/ \; || true
+          ls -la dist/glrender-symbols || true
+
+      - name: Upload debug symbols
+        if: github.ref_name == 'android-port-glrender'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-glrender-symbols
+          path: dist/glrender-symbols
           if-no-files-found: warn
 
       - name: Setup Java
@@ -113,7 +142,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: android-debug-apk
+          name: ${{ github.ref_name == 'android-port-glrender' && 'android-debug-glrender-apk' || 'android-debug-apk' }}
           path: apk/xray-cop-debug.apk
           if-no-files-found: error
 
@@ -121,10 +150,10 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-debug
-          name: Android debug build
+          tag_name: ${{ github.ref_name == 'android-port-glrender' && 'android-debug-glrender' || 'android-debug' }}
+          name: ${{ github.ref_name == 'android-port-glrender' && 'Android debug glrender build' || 'Android debug build' }}
           body: |
-            Automated debug APK built from the `android-port` branch.
+            Automated debug APK built from the `${{ github.ref_name }}` branch.
 
             Install it on an arm64-v8a device, copy the game folder to
             `/sdcard/XRay/gamedata`, then open the app and grant all-files
@@ -132,3 +161,19 @@ jobs:
           files: apk/xray-cop-debug.apk
           prerelease: true
           fail_on_unmatched_files: true
+
+      - name: GLRENDER-PROBE (diagnostic)
+        if: github.ref_name == 'android-port-glrender'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DIR=$(find build-android -type d -name 'xrRender_GL.dir' 2>/dev/null | head -1)
+          OUT=$(find build-android -type f \( -name 'xrRender_GL.a' -o -name 'xrRender_GL.so' \) 2>/dev/null | head -5 | tr '\n' ' ')
+          if [ -n "$DIR" ]; then BUILT=YES; else BUILT=NO; fi
+          LINE="GLRENDER-PROBE: XRRENDER_GL_BUILT=$BUILT dir=${DIR:-NONE} out=${OUT:-NONE}"
+          echo "$LINE"
+          TMP_NOTES=$(mktemp)
+          gh release view android-debug-glrender --json body -q .body > "$TMP_NOTES" 2>/dev/null || true
+          printf '\n%s\n' "$LINE" >> "$TMP_NOTES"
+          gh release edit android-debug-glrender --notes-file "$TMP_NOTES" 2>/dev/null || echo "WARN: gh release edit failed"
+          rm -f "$TMP_NOTES"

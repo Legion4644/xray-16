@@ -3,11 +3,29 @@
 #include "xr_types.h"
 
 #include <new>
+#include <atomic>
+#include <string>
 
 class XRCORE_API xrMemory
 {
 public:
     static constexpr size_t SMALL_SIZE_MAX = 128 * sizeof(void*);
+
+    enum MemCategory : u32
+    {
+        MEMCAT_HEAP_LIVE       = 0,  // net allocation (alloc - free) via xrMemory/malloc
+        MEMCAT_GPU_TEX_LIVE    = 1,  // GPU texture memory currently live (load - unload)
+        MEMCAT_GPU_RT_LIVE     = 2,  // GPU render target memory currently live
+        // Informational categories (excluded from residual formula)
+        MEMCAT_LEVEL_INFO      = 3,
+        MEMCAT_SHADERS_INFO    = 4,
+        MEMCAT_UI_INFO         = 5,
+        MEMCAT_SCRIPT_INFO     = 6,
+        MEMCAT_SOUND_INFO      = 7,
+        MEMCAT_PHYS_INFO       = 8,
+        MEMCAT_HOST_NONALLOC   = 9,  // host buffers allocated outside xrMemory (std::vector, malloc)
+        MEMCAT_COUNT           = 10
+    };
 
 public:
     xrMemory() = default;
@@ -29,6 +47,14 @@ public:
 
     void* small_alloc(size_t size) noexcept;
     void  small_free (void* ptr) noexcept;
+
+    void track_mem(MemCategory cat, size_t delta_kb);
+    size_t get_mem(MemCategory cat) const;
+    size_t get_mem_delta(MemCategory cat) const;
+    void snapshot_boot_baseline();
+    void log_memmap(pcstr phase);
+    const std::string& get_uninstr_list() const;
+    void add_uninstr(pcstr name);
 };
 
 extern XRCORE_API xrMemory Memory;
@@ -162,3 +188,6 @@ XRCORE_API void* xr_realloc(void* ptr, size_t size);
 XRCORE_API pstr xr_strdup(pcstr string);
 
 XRCORE_API void log_vminfo();
+XRCORE_API void log_memory_phase(pcstr phase);
+
+XRCORE_API bool memmap_test_and_set_ui_hook_fired();

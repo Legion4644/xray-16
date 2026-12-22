@@ -1,4 +1,25 @@
 #include "StdAfx.h"
+
+#include <chrono>
+
+// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames per call site (Unity-safe).
+#ifndef XR_MENU_DIAG_BUDGET
+#define XR_MENU_DIAG_BUDGET 5
+#endif
+#ifndef XR_MENU_DIAG_ONCE
+#define XR_MENU_DIAG_ONCE(...)                     \
+    do {                                           \
+        static int xr_menu_diag_budget_local = XR_MENU_DIAG_BUDGET; \
+        if (xr_menu_diag_budget_local > 0) {       \
+            --xr_menu_diag_budget_local;           \
+            Msg(__VA_ARGS__);                      \
+        }                                          \
+    } while (0)
+#endif
+
+#ifndef XR_UI_PHASE_PROBES
+#   define XR_UI_PHASE_PROBES 1
+#endif
 #include "MainMenu.h"
 #include "ui/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
@@ -212,6 +233,7 @@ void CMainMenu::Activate(bool bActivate)
         Device.seqRender.Add(this, 4); // 1-console 2-cursor 3-tutorial
 
         Console->Execute("stat_memory");
+        log_memory_phase("menu_active");
     }
     else
     {
@@ -473,6 +495,8 @@ void CMainMenu::OnRender()
     if (m_Flags.test(flGameSaveScreenshot))
         return;
 
+    XR_MENU_DIAG_ONCE("[PP_GATE] frame=%u b_shniaganeed_pp=%d", Device.dwFrame, b_shniaganeed_pp);
+
     GEnv.Render->RenderMenu();
     if (!OnRenderPPUI_query())
     {
@@ -483,21 +507,72 @@ void CMainMenu::OnRender()
 
 void CMainMenu::OnRenderPPUI_main()
 {
+#if XR_UI_PHASE_PROBES
+    static bool s_ui_win_init = false;
+    static std::chrono::steady_clock::time_point s_ui_win_start{};
+    static u32 s_ui_frames = 0;
+    static double s_ui_ppstart_sum = 0.0;
+    static double s_ui_dialogs_sum = 0.0;
+    static double s_ui_font_sum = 0.0;
+    static double s_ui_ppstop_sum = 0.0;
+    static double s_ui_total_sum = 0.0;
+#endif
     if (!IsActive())
         return;
 
     if (m_Flags.test(flGameSaveScreenshot))
         return;
 
+#if XR_UI_PHASE_PROBES
+    const auto t0 = std::chrono::steady_clock::now();
+#endif
     UI().pp_start();
+#if XR_UI_PHASE_PROBES
+    const auto t1 = std::chrono::steady_clock::now();
+    auto t2 = t1;
+    auto t3 = t1;
+#endif
 
     if (OnRenderPPUI_query())
     {
         DoRenderDialogs();
+#if XR_UI_PHASE_PROBES
+    t2 = std::chrono::steady_clock::now();
+#endif
         UI().RenderFont();
+#if XR_UI_PHASE_PROBES
+    t3 = std::chrono::steady_clock::now();
+#endif
     }
 
     UI().pp_stop();
+#if XR_UI_PHASE_PROBES
+    const auto t4 = std::chrono::steady_clock::now();
+    const double ui_ppstart_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    const double ui_dialogs_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
+    const double ui_font_ms = std::chrono::duration<double, std::milli>(t3 - t2).count();
+    const double ui_ppstop_ms = std::chrono::duration<double, std::milli>(t4 - t3).count();
+    const double ui_total_ms = std::chrono::duration<double, std::milli>(t4 - t0).count();
+    if (!s_ui_win_init) { s_ui_win_start = t0; s_ui_win_init = true; }
+    ++s_ui_frames;
+    s_ui_ppstart_sum += ui_ppstart_ms;
+    s_ui_dialogs_sum += ui_dialogs_ms;
+    s_ui_font_sum += ui_font_ms;
+    s_ui_ppstop_sum += ui_ppstop_ms;
+    s_ui_total_sum += ui_total_ms;
+    const u32 ui_elapsed_ms = (u32)std::chrono::duration_cast<std::chrono::milliseconds>(t0 - s_ui_win_start).count();
+    if (ui_elapsed_ms >= 1000 && s_ui_frames > 0) {
+        const double uf = (double)s_ui_frames;
+        Msg("[UI_MS] frames=%u elapsed_ms=%u ppstart_ms=%.2f dialogs_ms=%.2f font_ms=%.2f ppstop_ms=%.2f ui_total_ms=%.2f",
+            s_ui_frames, ui_elapsed_ms,
+            s_ui_ppstart_sum / uf, s_ui_dialogs_sum / uf, s_ui_font_sum / uf,
+            s_ui_ppstop_sum / uf, s_ui_total_sum / uf);
+        s_ui_win_start = t0;
+        s_ui_frames = 0;
+        s_ui_ppstart_sum = 0.0; s_ui_dialogs_sum = 0.0; s_ui_font_sum = 0.0;
+        s_ui_ppstop_sum = 0.0; s_ui_total_sum = 0.0;
+    }
+#endif
 }
 
 void CMainMenu::OnRenderPPUI_PP()

@@ -22,3 +22,6 @@
 
 # exclude doxygen output
 doc/doxygen/html/*
+
+# Backups manuais de experimentos
+*.bak_*

@@ -233,21 +233,51 @@ void CRenderDevice::DoRender()
     CStatTimer renderTotalReal;
     renderTotalReal.FrameStart();
     renderTotalReal.Begin();
+    const bool sub_meter_enabled = psDeviceFlags.test(rsShowFPS) || (strstr(Core.Params, "-phase_meter") != nullptr);
+    static u32 s_sub_window_start_ms = 0;
+    static u32 s_sub_frames = 0;
+    static double s_sub_seq_sum = 0.0;
+    static double s_sub_mid_sum = 0.0;
+    static double s_sub_tail_sum = 0.0;
+    std::chrono::steady_clock::time_point sub_last{};
+    bool sub_ran = false;
+    const u32 sub_frame_now_ms = static_cast<u32>(TimerGlobal.GetElapsed_ms());
+    if (sub_meter_enabled)
+        sub_last = std::chrono::steady_clock::now();
     if (b_is_Active && RenderBegin())
     {
         {
             ZoneScopedN("Render process");
             seqRender.Process(); // all rendering is done here
+            if (sub_meter_enabled)
+            {
+                const auto sub_now = std::chrono::steady_clock::now();
+                s_sub_seq_sum += std::chrono::duration<double, std::milli>(sub_now - sub_last).count();
+                sub_last = sub_now;
+            }
         }
 
         CalcFrameStats();
         Statistic->Show();
+        if (sub_meter_enabled)
+        {
+            const auto sub_now = std::chrono::steady_clock::now();
+            s_sub_mid_sum += std::chrono::duration<double, std::milli>(sub_now - sub_last).count();
+            sub_last = sub_now;
+        }
 
         if (!strstr(Core.Params, "-no_imgui")) ImGui::Render();
-        m_imgui_render->Render(ImGui::GetDrawData());
+        if (!strstr(Core.Params, "-no_imgui")) m_imgui_render->Render(ImGui::GetDrawData());
         UpdateViewports();
 
         RenderEnd(); // Present goes here
+        if (sub_meter_enabled)
+        {
+            const auto sub_now = std::chrono::steady_clock::now();
+            s_sub_tail_sum += std::chrono::duration<double, std::milli>(sub_now - sub_last).count();
+            sub_last = sub_now;
+            sub_ran = true;
+        }
     }
     else
     {
@@ -256,6 +286,31 @@ void CRenderDevice::DoRender()
     renderTotalReal.End();
     renderTotalReal.FrameEnd();
     stats.RenderTotal.accum = renderTotalReal.accum;
+    if (sub_meter_enabled && sub_ran)
+    {
+        if (s_sub_frames == 0)
+            s_sub_window_start_ms = sub_frame_now_ms;
+
+        ++s_sub_frames;
+
+        const u32 sub_elapsed_ms = sub_frame_now_ms - s_sub_window_start_ms;
+        if (sub_elapsed_ms >= 1000 && s_sub_frames > 0)
+        {
+            const double seq_avg = s_sub_seq_sum / double(s_sub_frames);
+            const double mid_avg = s_sub_mid_sum / double(s_sub_frames);
+            const double tail_avg = s_sub_tail_sum / double(s_sub_frames);
+            const double sum_avg = seq_avg + mid_avg + tail_avg;
+
+            Msg("[SUBMS] frames=%u elapsed_ms=%u seq_ms=%.2f mid_ms=%.2f tail_ms=%.2f sum_ms=%.2f",
+                s_sub_frames, sub_elapsed_ms, seq_avg, mid_avg, tail_avg, sum_avg);
+
+            s_sub_window_start_ms = sub_frame_now_ms;
+            s_sub_frames = 0;
+            s_sub_seq_sum = 0.0;
+            s_sub_mid_sum = 0.0;
+            s_sub_tail_sum = 0.0;
+        }
+    }
 }
 
 void CRenderDevice::ProcessFrame()
@@ -266,6 +321,9 @@ void CRenderDevice::ProcessFrame()
         return;
 
     const u64 frameStartTime = TimerGlobal.GetElapsed_ms();
+    const bool phase_meter_enabled = psDeviceFlags.test(rsShowFPS) || (strstr(Core.Params, "-phase_meter") != nullptr);
+    if (phase_meter_enabled)
+        g_bEnableStatGather = true;
 
     FrameMove();
 
@@ -286,6 +344,43 @@ void CRenderDevice::ProcessFrame()
 
     const u64 frameEndTime = TimerGlobal.GetElapsed_ms();
     const u64 frameTime = frameEndTime - frameStartTime;
+    if (phase_meter_enabled)
+    {
+        static u32 s_phase_window_start_ms = 0;
+        static u32 s_phase_frames = 0;
+        static double s_phase_total_ms = 0.0;
+        static double s_phase_seqframe_ms = 0.0;
+        static double s_phase_dorender_ms = 0.0;
+
+        const double seqframe_ms = std::chrono::duration_cast<std::chrono::microseconds>(stats.EngineTotal.accum).count() / 1000.0;
+        const double dorender_ms = std::chrono::duration_cast<std::chrono::microseconds>(stats.RenderTotal.accum).count() / 1000.0;
+
+        if (s_phase_window_start_ms == 0)
+            s_phase_window_start_ms = frameEndTime;
+
+        ++s_phase_frames;
+        s_phase_total_ms += double(frameTime);
+        s_phase_seqframe_ms += seqframe_ms;
+        s_phase_dorender_ms += dorender_ms;
+
+        const u32 elapsed = frameEndTime - s_phase_window_start_ms;
+        if (elapsed >= 1000 && s_phase_frames > 0)
+        {
+            const double total_avg = s_phase_total_ms / double(s_phase_frames);
+            const double seqframe_avg = s_phase_seqframe_ms / double(s_phase_frames);
+            const double dorender_avg = s_phase_dorender_ms / double(s_phase_frames);
+            const double rest_avg = total_avg - seqframe_avg - dorender_avg;
+
+            Msg("[PHASEMS] frames=%u elapsed_ms=%u total_ms=%.2f seqframe_ms=%.2f dorender_ms=%.2f rest_ms=%.2f",
+                s_phase_frames, elapsed, total_avg, seqframe_avg, dorender_avg, rest_avg);
+
+            s_phase_window_start_ms = frameEndTime;
+            s_phase_frames = 0;
+            s_phase_total_ms = 0.0;
+            s_phase_seqframe_ms = 0.0;
+            s_phase_dorender_ms = 0.0;
+        }
+    }
 
     u32 updateDelta = 1000 / ps_fps_limit;
 
@@ -469,6 +564,32 @@ void CRenderDevice::FrameMove()
         const u32 _old_global = dwTimeGlobal;
         dwTimeGlobal = TimerGlobal.GetElapsed_ms();
         dwTimeDelta = dwTimeGlobal - _old_global;
+    }
+
+    if (psDeviceFlags.test(rsShowFPS))
+    {
+        static bool s_fps_meter_started = false;
+        static u32 s_fps_window_start_frame = 0;
+        static u32 s_fps_window_start_ms = 0;
+
+        if (!s_fps_meter_started)
+        {
+            s_fps_meter_started = true;
+            s_fps_window_start_frame = dwFrame;
+            s_fps_window_start_ms = dwTimeGlobal;
+        }
+        else if (dwTimeGlobal >= s_fps_window_start_ms + 1000)
+        {
+            const u32 elapsed = dwTimeGlobal - s_fps_window_start_ms;
+            const u32 frames = dwFrame - s_fps_window_start_frame;
+            const float fps = elapsed ? (float(frames) * 1000.0f / float(elapsed)) : 0.0f;
+
+            Msg("[FPSMETER] frame=%u avg_fps=%.2f window_ms=%u frames_in_window=%u ema_fps=%.2f",
+                dwFrame, fps, elapsed, frames, stats.fFPS);
+
+            s_fps_window_start_frame = dwFrame;
+            s_fps_window_start_ms = dwTimeGlobal;
+        }
     }
     ImGui::GetIO().DeltaTime = fTimeDeltaReal;
 

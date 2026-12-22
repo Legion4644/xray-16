@@ -13,6 +13,7 @@ public:
 
     virtual void SetShader(IUIShader& shader);
     virtual void SetAlphaRef(int aref);
+    virtual void ResetTextureStage(u32 stage);
     //.	virtual void StartTriList(u32 iMaxVerts);
     //.	virtual void FlushTriList();
     //.	virtual void StartTriFan(u32 iMaxVerts);
