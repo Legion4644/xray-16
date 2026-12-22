@@ -1,17 +1,19 @@
 #include "stdafx.h"
 
-// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames.
+// XR_MENU_DIAG_ONCE: gate per-frame menu diagnostics to first N frames per call site (Unity-safe).
 #ifndef XR_MENU_DIAG_BUDGET
 #define XR_MENU_DIAG_BUDGET 5
 #endif
-static int xr_menu_diag_budget = XR_MENU_DIAG_BUDGET;
+#ifndef XR_MENU_DIAG_ONCE
 #define XR_MENU_DIAG_ONCE(...)                     \
     do {                                           \
-        if (xr_menu_diag_budget > 0) {             \
-            --xr_menu_diag_budget;                 \
+        static int xr_menu_diag_budget_local = XR_MENU_DIAG_BUDGET; \
+        if (xr_menu_diag_budget_local > 0) {       \
+            --xr_menu_diag_budget_local;           \
             Msg(__VA_ARGS__);                      \
         }                                          \
     } while (0)
+#endif
 #include "xrEngine/IGame_Persistent.h"
 #include "xrEngine/Environment.h"
 #include "Layers/xrRender/dxEnvironmentRender.h"
