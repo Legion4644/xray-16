@@ -7,6 +7,16 @@
 #include "Actor.h"
 #include "xrEngine/xr_level_controller.h"
 #include "xrEngine/CustomHUD.h"
+#if !defined(XR_UI_DLG_PROBES)
+#   define XR_UI_DLG_PROBES 1
+#endif
+#if XR_UI_DLG_PROBES
+#   include <chrono>
+#   include <vector>
+#   include <algorithm>
+#   include <string>
+#endif
+
 
 dlgItem::dlgItem(CUIWindow* pWnd)
 {
@@ -160,12 +170,79 @@ void CDialogHolder::DoRenderDialogs()
 {
     ZoneScoped;
 
+#if XR_UI_DLG_PROBES
+    static u32 s_frame = 0;
+    static std::chrono::steady_clock::time_point s_win_start{};
+    static double s_total_sum = 0.0;
+    struct DlgStat { std::string name; double sum_ms; u32 count; };
+    static std::vector<DlgStat> s_stats;
+
+    if (s_frame == 0) {
+        s_win_start = std::chrono::steady_clock::now();
+        s_stats.clear();
+        s_total_sum = 0.0;
+    }
+#endif
+
     xr_vector<dlgItem>::iterator it = m_dialogsToRender.begin();
     for (; it != m_dialogsToRender.end(); ++it)
     {
         if ((*it).enabled && (*it).wnd->IsShown())
+        {
+#if XR_UI_DLG_PROBES
+            const auto d0 = std::chrono::steady_clock::now();
+#endif
             (*it).wnd->Draw();
+#if XR_UI_DLG_PROBES
+            const auto d1 = std::chrono::steady_clock::now();
+            const double dt_ms = std::chrono::duration<double, std::milli>(d1 - d0).count();
+            s_total_sum += dt_ms;
+
+            const shared_str wname = (*it).wnd->WindowName();
+            std::string cname = wname.c_str() ? wname.c_str() : "(null)";
+            if (cname.empty()) cname = "(empty)";
+
+            bool found = false;
+            for (auto& st : s_stats) {
+                if (st.name == cname) {
+                    st.sum_ms += dt_ms;
+                    st.count++;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                DlgStat st;
+                st.name = std::move(cname);
+                st.sum_ms = dt_ms;
+                st.count = 1;
+                s_stats.push_back(std::move(st));
+            }
+#endif
+        }
     }
+
+#if XR_UI_DLG_PROBES
+    s_frame++;
+    if (s_frame >= 60) {
+        const auto d2 = std::chrono::steady_clock::now();
+        const double win_ms = std::chrono::duration<double, std::milli>(d2 - s_win_start).count();
+        Msg("[DLGMS] frames=%u window_ms=%.2f total_draw_ms=%.2f windows=%u",
+            s_frame, win_ms, s_total_sum, (u32)s_stats.size());
+        std::sort(s_stats.begin(), s_stats.end(), [](const DlgStat& a, const DlgStat& b){
+            return a.sum_ms > b.sum_ms;
+        });
+        unsigned top = (unsigned)s_stats.size();
+        if (top > 5) top = 5;
+        for (unsigned i = 0; i < top; ++i) {
+            Msg("[DLGMS]   #%u name=%s sum_ms=%.2f count=%u avg_ms=%.2f",
+                i + 1, s_stats[i].name.c_str(),
+                s_stats[i].sum_ms, s_stats[i].count,
+                s_stats[i].count ? s_stats[i].sum_ms / s_stats[i].count : 0.0);
+        }
+        s_frame = 0;
+    }
+#endif
 }
 
 void CDialogHolder::OnExternalHideIndicators()
