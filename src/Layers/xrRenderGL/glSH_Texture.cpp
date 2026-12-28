@@ -186,7 +186,9 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
         const u32 cpu_px2 = (frame.size() > 2) ? frame[2] : 0;
         const u32 cpu_px3 = (frame.size() > 3) ? frame[3] : 0;
 
-        if (telemetry.y_ptr)
+        // Diagnostic-only block: gate by log_this_frame to avoid paying
+        // FBO gen/bind/check/delete + CPU Y-sampling on every Theora frame.
+        if (log_this_frame && telemetry.y_ptr)
         {
             u64 sumY = 0;
             u32 countY = 0;
