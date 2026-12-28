@@ -172,6 +172,7 @@ public: //	Public class members (must be encapsulated further)
 
     CAviPlayerCustom* pAVI;
     CTheoraSurface* pTheora;
+    bool m_theora_menu_frozen = false; // PATCH 2 v3b: freeze backdrop after 1st menu frame (outside union, depth0)
     float m_material;
     shared_str m_bumpmap;
 

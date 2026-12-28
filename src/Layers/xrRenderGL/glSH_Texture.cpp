@@ -9,6 +9,7 @@
 #include "xrEngine/tntQAVI.h"
 #endif
 #include "xrEngine/xrTheora_Surface.h"
+extern ENGINE_API bool g_ui_menu_active;
 
 #define PRIORITY_HIGH   12
 #define PRIORITY_NORMAL 8
@@ -92,6 +93,20 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
         return;
 
     glBindTexture(desc, pSurface);
+
+    // PATCH 2 v3b: freeze Theora backdrop after the FIRST menu frame.
+    // Load() only fills the surface with opaque black; the real frame comes from here.
+    // First menu frame falls through to populate it; later frames return on the bound surface.
+    if (g_ui_menu_active)
+    {
+        if (m_theora_menu_frozen)
+            return;
+        m_theora_menu_frozen = true;
+    }
+    else
+    {
+        m_theora_menu_frozen = false;
+    }
 
     if (!pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual))
         return;

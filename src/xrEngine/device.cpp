@@ -25,6 +25,7 @@ string512 g_sBenchmarkName;
 
 int ps_fps_limit = 501;
 int ps_fps_limit_in_menu = 60;
+ENGINE_API bool g_ui_menu_active = false;
 
 bool g_bLoaded = false;
 ref_light precache_light = 0;

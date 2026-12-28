@@ -21,6 +21,7 @@
 #   define XR_UI_PHASE_PROBES 1
 #endif
 #include "MainMenu.h"
+extern ENGINE_API bool g_ui_menu_active;
 #include "ui/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
 #include "xrEngine/XR_IOConsole.h"
@@ -200,6 +201,7 @@ void CMainMenu::Activate(bool bActivate)
         b_shniaganeed_pp = true;
         Device.Pause(TRUE, FALSE, TRUE, "mm_activate1");
         m_Flags.set(flActive | flNeedChangeCapture, TRUE);
+        g_ui_menu_active = true;
 
         m_Flags.set(flRestoreCursor, GetUICursor().IsVisible());
 
@@ -239,6 +241,7 @@ void CMainMenu::Activate(bool bActivate)
     {
         m_deactivated_frame = Device.dwFrame;
         m_Flags.set(flActive, FALSE);
+        g_ui_menu_active = false;
         m_Flags.set(flNeedChangeCapture, TRUE);
 
         Device.seqRender.Remove(this);
@@ -320,6 +323,7 @@ bool CMainMenu::ReloadUI()
     if (!dlg)
     {
         m_Flags.set(flActive | flNeedChangeCapture, FALSE);
+        g_ui_menu_active = false;
         return false;
     }
     xr_delete(m_startDialog);
