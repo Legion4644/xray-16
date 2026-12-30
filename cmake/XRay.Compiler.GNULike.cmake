@@ -146,6 +146,17 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_options(-Og)
 endif()
 
+# ReleaseMasterGold: o toolchain NDK nao popula CMAKE_<LANG>_FLAGS_<CONFIG> para nomes
+# custom de build-type, entao este config fica sem -O e as deps FetchContent (incluindo
+# libtheora, hot path do decode do menu) cairiam em -O0 (default clang sem -O).
+# Definir -O2 explicitamente por-config garante otimizacao independente do toolchain
+# e acelera video+audio+SDL. NDEBUG ja esta ligado via generator expression
+# (XRay.Build.cmake:18).
+if (CMAKE_BUILD_TYPE STREQUAL "ReleaseMasterGold")
+    set(CMAKE_C_FLAGS_RELEASEMASTERGOLD "-O2")
+    set(CMAKE_CXX_FLAGS_RELEASEMASTERGOLD "-O2")
+endif()
+
 if (ANDROID)
     include(android/Dependencies)
 elseif (NOT WIN32)
