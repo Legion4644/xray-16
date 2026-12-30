@@ -9,6 +9,8 @@
 #include "xrEngine/tntQAVI.h"
 #endif
 #include "xrEngine/xrTheora_Surface.h"
+#include <chrono>
+#include <cstdio>
 extern ENGINE_API bool g_ui_menu_active;
 
 #define PRIORITY_HIGH   12
@@ -24,6 +26,14 @@ void ClearGLErrors()
     while (glGetError() != GL_NO_ERROR)
     {
     }
+}
+
+bool tp_path_exists(pcstr p)
+{
+    if (!p) return false;
+    FILE* f = fopen(p, "rb");
+    if (f) { fclose(f); return true; }
+    return false;
 }
 } // namespace
 
@@ -97,7 +107,12 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
     // PATCH 2 v3b: freeze Theora backdrop after the FIRST menu frame.
     // Load() only fills the surface with opaque black; the real frame comes from here.
     // First menu frame falls through to populate it; later frames return on the bound surface.
-    if (g_ui_menu_active)
+    // THEORAPROBE: -theora_probe_unfreeze (cmdline) OR /sdcard/XRay/theora_probe_unfreeze.flag disables the freeze.
+    // OFF by default: without either, behavior is identical to build #230 (menu frozen).
+    static const bool s_tp_unfreeze =
+        (strstr(Core.Params, "-theora_probe_unfreeze") != nullptr) ||
+        tp_path_exists("/sdcard/XRay/theora_probe_unfreeze.flag");
+    if (g_ui_menu_active && !s_tp_unfreeze)
     {
         if (m_theora_menu_frozen)
             return;
@@ -108,7 +123,11 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
         m_theora_menu_frozen = false;
     }
 
-    if (!pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual))
+    auto _tp_u0 = std::chrono::steady_clock::now();
+    const bool _tp_upd = pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual);
+    auto _tp_u1 = std::chrono::steady_clock::now();
+    const double _tp_ms_update = std::chrono::duration<double, std::milli>(_tp_u1 - _tp_u0).count();
+    if (!_tp_upd)
         return;
 
     const u32 w = pTheora->Width(true);
@@ -117,10 +136,16 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
         return;
 
     static xr_vector<u32> frame;
+    auto _tp_a0 = std::chrono::steady_clock::now();
     frame.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+    auto _tp_a1 = std::chrono::steady_clock::now();
+    const double _tp_ms_alloc = std::chrono::duration<double, std::milli>(_tp_a1 - _tp_a0).count();
 
     int pos = 0;
+    auto _tp_d0 = std::chrono::steady_clock::now();
     pTheora->DecompressFrame(frame.data(), 0, pos);
+    auto _tp_d1 = std::chrono::steady_clock::now();
+    const double _tp_ms_decompress = std::chrono::duration<double, std::milli>(_tp_d1 - _tp_d0).count();
 
     static int s_vtx_upload = 0; // DBG-VTX-BUILD
     const u32 vtx_n = (u32)frame.size();
@@ -170,16 +195,37 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
 
     const bool log_this_frame = (s_upload_count <= 5) || (s_upload_count % 30 == 0);
 
+    auto _tp_g0 = std::chrono::steady_clock::now();
     while (glGetError() != GL_NO_ERROR) {}
-
     const GLenum err_before = glGetError();
+    auto _tp_g1 = std::chrono::steady_clock::now();
+    const double _tp_ms_glerr_pre = std::chrono::duration<double, std::milli>(_tp_g1 - _tp_g0).count();
 
+    auto _tp_up0 = std::chrono::steady_clock::now();
     CHK_GL(glTexSubImage2D(
         desc, 0, 0, 0,
         static_cast<GLsizei>(w), static_cast<GLsizei>(h),
         format, GL_UNSIGNED_BYTE, frame.data()));
+    auto _tp_up1 = std::chrono::steady_clock::now();
+    const double _tp_ms_upload = std::chrono::duration<double, std::milli>(_tp_up1 - _tp_up0).count();
 
+    auto _tp_g2 = std::chrono::steady_clock::now();
     const GLenum err_after = glGetError();
+    auto _tp_g3 = std::chrono::steady_clock::now();
+    const double _tp_ms_glerr_post = std::chrono::duration<double, std::milli>(_tp_g3 - _tp_g2).count();
+
+    static u32 s_tp_frames = 0;
+    ++s_tp_frames;
+    if (s_tp_frames <= 5 || s_tp_frames % 30 == 0)
+    {
+        const double _tp_total = _tp_ms_update + _tp_ms_alloc + _tp_ms_decompress
+                               + _tp_ms_glerr_pre + _tp_ms_upload + _tp_ms_glerr_post;
+        Msg("[THEORAPROBE] frame=%u ctx=%s tex=%s wxh=%ux%u upd=%.3f alloc=%.3f dec=%.3f glerr_pre=%.3f up=%.3f glerr_post=%.3f tot=%.3f",
+            s_tp_frames, g_ui_menu_active ? "menu" : "other",
+            cName.c_str() ? cName.c_str() : "", w, h,
+            _tp_ms_update, _tp_ms_alloc, _tp_ms_decompress,
+            _tp_ms_glerr_pre, _tp_ms_upload, _tp_ms_glerr_post, _tp_total);
+    }
 
     const u32 tm_play = (m_play_time != 0xFFFFFFFF) ? m_play_time : Device.dwTimeContinual;
 
