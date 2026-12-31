@@ -124,7 +124,6 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
             w, h, vtx_n, (unsigned)vtx_px0, (unsigned)vtx_ptop, (unsigned)vtx_pcenter, (unsigned)vtx_pbottom);
     }
 
-    const bool video_diag = strstr(Core.Params, "-video_diag") != nullptr;
 
     GLenum format;
     if (pTheora->IsShaderYUV2RGB())
@@ -151,141 +150,15 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
 #endif
     }
 
-    static u32 s_upload_count = 0;
-    ++s_upload_count;
 
-    const bool log_this_frame = (s_upload_count <= 5) || (s_upload_count % 30 == 0);
 
-    while (glGetError() != GL_NO_ERROR) {}
 
-    const GLenum err_before = glGetError();
 
     CHK_GL(glTexSubImage2D(
         desc, 0, 0, 0,
         static_cast<GLsizei>(w), static_cast<GLsizei>(h),
         format, GL_UNSIGNED_BYTE, frame.data()));
 
-    const GLenum err_after = glGetError();
-
-    const u32 tm_play = (m_play_time != 0xFFFFFFFF) ? m_play_time : Device.dwTimeContinual;
-
-    TheoraTelemetry telemetry;
-    pTheora->GetTelemetry(telemetry);
-
-    if (log_this_frame)
-    {
-        Msg("[VIDEODIAG] Theora upload #%u: tm_play=%u, d_frame=%u, granulepos=%lld, glErr_before=0x%x, glErr_after=0x%x",
-            s_upload_count, tm_play, telemetry.d_frame, telemetry.granulepos, err_before, err_after);
-    }
-
-    if (!frame.empty())
-    {
-        const size_t center_idx = (static_cast<size_t>(h) / 2) * static_cast<size_t>(w) + (static_cast<size_t>(w) / 2);
-        const u32 cpu_center_px = (center_idx < frame.size()) ? frame[center_idx] : 0;
-        const u32 cpu_px0 = frame[0];
-        const u32 cpu_px1 = (frame.size() > 1) ? frame[1] : 0;
-        const u32 cpu_px2 = (frame.size() > 2) ? frame[2] : 0;
-        const u32 cpu_px3 = (frame.size() > 3) ? frame[3] : 0;
-
-        // Diagnostic-only block: gate by log_this_frame to avoid paying
-        // FBO gen/bind/check/delete + CPU Y-sampling on every Theora frame.
-        if (log_this_frame && telemetry.y_ptr)
-        {
-            u64 sumY = 0;
-            u32 countY = 0;
-            const ptrdiff_t strideY = telemetry.y_stride;
-            for (u32 yy = 0; yy < telemetry.height; yy += 8)
-            {
-                const u8* row = telemetry.y_ptr + strideY * static_cast<ptrdiff_t>(yy);
-                for (u32 xx = 0; xx < telemetry.width; xx += 8)
-                {
-                    sumY += row[xx];
-                    ++countY;
-                }
-            }
-            const u32 avgY = countY ? static_cast<u32>(sumY / countY) : 0;
-            if (log_this_frame)
-            {
-                Msg("[VIDEODIAG]   CPU: avgY=%u (black=16, zero=0), y_stride=%td, uv_stride=%td, y_ptr=%p, u_ptr=%p, v_ptr=%p, px0=%08x px1=%08x px2=%08x px3=%08x, center=%08x",
-                    avgY, telemetry.y_stride, telemetry.uv_stride, telemetry.y_ptr, telemetry.u_ptr, telemetry.v_ptr, cpu_px0, cpu_px1, cpu_px2, cpu_px3, cpu_center_px);
-            }
-
-            GLuint prev_draw_fbo = 0, prev_read_fbo = 0, prev_tex = 0;
-            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, reinterpret_cast<GLint*>(&prev_draw_fbo));
-            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, reinterpret_cast<GLint*>(&prev_read_fbo));
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, reinterpret_cast<GLint*>(&prev_tex));
-            GLint prev_active_texture = 0;
-            glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_texture);
-
-            GLuint fbo = 0;
-            glGenFramebuffers(1, &fbo);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, desc, pSurface, 0);
-
-            u8 readback[4] = {0};
-            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
-            {
-                // DBG-P2: 5 pontos textura GPU vs CPU + swizzle/min/mag/formato. Gated OFF.
-                static int s_p2=0;
-                if (MenuDebug::enabled() && s_p2<3) {
-                    s_p2++;
-                    GLint swz[4]={0,0,0,0}; GLint mnf=0, mgf=0;
-                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swz);
-                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &mnf);
-                    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mgf);
-                    Msg("[DBG-P2] up=%d swizzle=(%d,%d,%d,%d) min=%d mag=%d fmt=%d",
-                        s_p2, swz[0],swz[1],swz[2],swz[3], mnf, mgf, (GLint)format);
-                    const GLsizei pts[5][2]={{0,0},{(GLsizei)w-1,0},{0,(GLsizei)h-1},{(GLsizei)w-1,(GLsizei)h-1},{(GLsizei)(w/2),(GLsizei)(h/2)}};
-                    for (int k=0;k<5;k++){
-                        u8 rb[4]={0,0,0,0};
-                        glReadPixels(pts[k][0],pts[k][1],1,1,format,GL_UNSIGNED_BYTE,rb);
-                        u32 cp=frame[pts[k][1]*w+pts[k][0]];
-                        Msg("[DBG-P2] pt=(%d,%d) GPU=(%d,%d,%d,%d) CPU=(%d,%d,%d,%d)",
-                            pts[k][0],pts[k][1], rb[0],rb[1],rb[2],rb[3],
-                            cp&0xff,(cp>>8)&0xff,(cp>>16)&0xff,(cp>>24)&0xff);
-                    }
-                }
-
-            }
-
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, prev_read_fbo);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev_draw_fbo);
-            glBindTexture(GL_TEXTURE_2D, prev_tex);
-            glActiveTexture(static_cast<GLenum>(prev_active_texture));
-            glDeleteFramebuffers(1, &fbo);
-
-            // Pack readback to match CPU format (ARGB in memory = 0xAARRGGBB)
-            // Android: format=GL_RGBA, readback bytes = R,G,B,A -> pack as A<<24 | R<<16 | G<<8 | B
-            // Desktop: format=GL_BGRA, readback bytes = B,G,R,A -> pack as A<<24 | R<<16 | G<<8 | B
-            u32 gpu_px;
-#if defined(__ANDROID__)
-            gpu_px = (readback[3] << 24) | (readback[0] << 16) | (readback[1] << 8) | readback[2];
-#else
-            gpu_px = (readback[3] << 24) | (readback[2] << 16) | (readback[1] << 8) | readback[0];
-#endif
-
-            if (log_this_frame)
-            {
-                Msg("[VIDEODIAG]   GPU readback center: raw_bytes=%02x%02x%02x%02x, packed_cpu_fmt=%08x vs CPU center=%08x",
-                    readback[0], readback[1], readback[2], readback[3], gpu_px, cpu_center_px);
-            }
-        }
-        else if (log_this_frame)
-        {
-            Msg("[VIDEODIAG]   CPU: px0=%08x px1=%08x px2=%08x px3=%08x, center=%08x",
-                cpu_px0, cpu_px1, cpu_px2, cpu_px3, cpu_center_px);
-        }
-    }
-
-    static bool s_logged_first_frame = false;
-    if (!s_logged_first_frame && !frame.empty())
-    {
-        Msg("* GL: Theora first frame uploaded: %ux%u px=%08x",
-            static_cast<unsigned int>(w),
-            static_cast<unsigned int>(h),
-            static_cast<unsigned int>(frame[0]));
-        s_logged_first_frame = true;
-    }
 }
 
 ;
