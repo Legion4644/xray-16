@@ -1711,3 +1711,1617 @@ FOCO (1 problema): registrar o veredito frio do Opencode que confirma a baseline
 ### Piso
 - B3 = 304d95777. Observador = 1fc452e9b. Cache falho = 931e40a70. Rollback/veredito = f4d8f244e. Opcao B fechada = c37f72fde. Este bloco = novo commit doc-only sobre c37f72fde, alterando somente MASTER_PLAN.md.
 - Evidencias no disco: tracy_and_baseline_origin.txt, profiling_discovery.txt, option_b_dxu_copy_resptr_check.txt, option_b_dxu_pass_check.txt, option_b_include_body_check.txt, option_b_api_discovery.txt, diag_patch2_cache_fail_compact.txt, backups .bak_*.
+
+## Bloco POST-NODISTORT REFUTADO (20261223_232050)
+
+- Teste sem build via `/sdcard/XRay/commandline.txt` adicionando `-nodistort`.
+- Command line confirmou `-nodistort`: `cmd_has_nodistort=1`.
+- Menu cheio steady: `n=46`, `MENU_MS.ui_ms med=22.72`, `MENU_MS.total_ms med=23.03`, `pp_ms med=0.20`, `comp_ms med=0.09`, `UI_MS.dialogs_ms med=22.57`.
+- Baseline anterior: `MENU_MS.ui_ms ~22.5`, `total ~22.9`.
+- Veredito frio: **distort global não é o gargalo do menu**. Não gastar build em distort/shader de fundo/pós-processo.
+- Problema único atual: mapear `DoRenderDialogs` / UI do menu. Suspeitas com evidência: vídeo/Theora ativo no menu e/ou updates de shader/textura de UI.
+- Backlog separado registrado pelo usuário: **Full screen não abre / 1280x720 não centraliza / bordas pretas**. Não misturar com menu 60fps agora.
+- Estado: branch tip `6322728db`; commandline.txt restaurado sem `-nodistort`; nenhum push novo.
+
+## Bloco EXT-DEBUG-OFF-STAGE1 (20261223_235802)
+
+- Teste sem build Stage 1: desativar toggles externos de debug/readback.
+- Arquivos desativados:
+  - `/sdcard/XRay/tests/menu_debug.flag`
+  - `/sdcard/XRay/enable_pixelread.txt`
+  - `/sdcard/XRay/enable_lightdiag.txt`
+- Backup: `/sdcard/XRay/_backup_external_debug_off/20261223_235802`
+- Log rotacionado: `/sdcard/XRay/logs/engine_early.log.bak_ext_debug_off_20261223_235802`
+- `commandline.txt` não foi alterado.
+- Nenhum push, nenhuma build.
+- Hipótese: parte do custo/contaminação do menu vem de diagnóstico/readback externo, especialmente `VIDEODIAG`/`glReadPixels`.
+- Se menu cair para <=16.67 ms: problema era debug/readback, resolvido sem build.
+- Se menu continuar ~22 ms: debug/readback não é o custo principal; próximo Stage 2 testar `-nointro -nogameintro` via commandline.txt, ainda sem build.
+
+## Bloco STAGE2-INTRO-NOBUILD (20261224_000932)
+
+- Stage 1 externo refutado: desligar `menu_debug.flag`, `enable_pixelread.txt`, `enable_lightdiag.txt` nao reduziu `VIDEODIAG` no menu steady e nao melhorou o menu.
+- Stage 2 sem build: restaurar toggles externos e adicionar apenas `-nointro` e `-nogameintro` em `/sdcard/XRay/commandline.txt`.
+- Backup commandline: `/sdcard/XRay/commandline.txt.bak_stage2_intro_20261224_000932`
+- Backup log: `/sdcard/XRay/logs/engine_early.log.bak_stage2_intro_20261224_000932`
+- Nenhum push, nenhuma build, nenhuma alteracao de source.
+- Hipotese: o custo/contaminacao do menu vem de video/Theora/intro rodando durante o menu.
+- Se `VIDEODIAG_last2000` cair e menu cair para <=16.67 ms: prova sem build de que era intro/video.
+- Se `VIDEODIAG_last2000` cair mas menu continuar ~22 ms: video parado, mas custo real permanece em UI/render; proximo passo sera instrumentacao fina ou parar menu.
+- Se `VIDEODIAG_last2000` continuar alto: flags nao pararam o video; procurar outro vetor externo ou decidir build minima.
+
+## Bloco STAGE2-INTRO-FAIL (20261224_001934)
+
+- Stage 2 sem build adicionou `-nointro` e `-nogameintro` via `/sdcard/XRay/commandline.txt`.
+- Command line confirmou as flags no log: `log_has_nointro=1`, `log_has_nogameintro=1`.
+- O jogo **não chegou no menu cheio**: `menu_full_samples=0`, `ui_full_samples=0`, `log_lines=1305`.
+- Sentinel do log de falha: `VIDEODIAG=0`, `DBG-VTX=0`, `GL_MENU_DIAG=6`, `GLES-STUB=3`.
+- Portanto Stage 2 **não é evidência de performance**: não provou nem refutou vídeo/Theora como custo do menu.
+- Ação imediata: preservar log de falha, restaurar `commandline.txt` para estado pre-Stage2, rotacionar log atual, forense read-only do motivo do boot falho.
+- Log de falha preservado em: `/sdcard/XRay/logs/engine_early.log.bak_stage2_fail_20261224_001934`
+- Relatório de forense: `stage2_fail_recovery_forensics.txt`
+- `commandline.txt` restaurado sem `-nointro`/`-nogameintro`.
+- Nenhum push, nenhuma build, nenhuma alteração de source.
+- Próximo passo: confirmar que o jogo volta a abrir após restore; analisar log de falha antes de qualquer novo teste de intro/video.
+
+## Bloco MICRO-VIDEO-MENU-DIAG (20261224_131551)
+
+- Ultracompacto anterior: `VIDEO_SUSPEITO_REAL | MENU_CARO_UI_DIALOGS | HA_TOGGLES_CANDIDATOS`.
+- Log atual last2000: video=104 upload=28 decode=20 readback=28 gl_diag=0 menu=31 ui=31.
+- `skipped=0` no compact anterior: este log não mostra skip de intro; há tráfego Theora real no fim do log.
+- Ação: micro-forense read-only para identificar emissores unconditional/gated antes de qualquer build.
+- Relatório: `micro_video_menu_diag.txt`.
+- Nenhum push, nenhuma build, nenhuma alteração de source.
+
+## Bloco MICRO-VIDEO-GATE-CORRELATION (20261224_132941)
+
+- Foco: menu 60 fps.
+- Log atual last2000: video=104 upload=28 decode=20 readback=28 menu=31.
+- Emissor identificado: `src/Layers/xrRenderGL/glSH_Texture.cpp`.
+- Acao: micro-forense read-only para ver se `log_this_frame`/`readback`/`upload` e incondicional ou gated.
+- Relatorio: `micro_video_gate_correlation_short.txt`.
+- Nenhum push, nenhuma build, nenhuma alteracao de source.
+
+## Bloco STAGE4-REFUTADO-RESTORE (20261224_141132)
+
+- Stage 4 collect: `VIDEO_AINDA_ATIVO | MENU_CONTINUA_CARO`.
+- Evidencia: desativar assets `.ogm/.ogv/.theora` externos nao parou Theora upload/decode/readback e nao melhorou menu cheio.
+- Conclusao fria: busca externa de video esta encerrada. O custo do menu esta em `DoRenderDialogs` / UI, nao em asset externo simples.
+- Acao imediata: restaurar arquivos renomeados Stage3/Stage4, rotacionar log, mapear read-only caminho UI/dialogs.
+- Restore script: `none`
+- Remaining off: 0
+- Log backup: `/sdcard/XRay/logs/engine_early.log.bak_stage4_refutado_restore_20261224_141132`
+- Relatorio: `stage4_refutado_restore_ui_map.txt`
+- Nenhum source alterado, nenhum push, nenhuma build.
+- Proximo passo: UMA patch de instrumentacao fina em DoRenderDialogs/UIStatic/dxUIRender/font/state, sem otimizacao cega. Antes de aplicar/build, propor diff e pedir autorizacao.
+
+## Bloco DLGMS-COMMIT-PUSH (20261228_124931)
+
+- Foco: menu 60 fps.
+- Patch local aplicada: instrumentacao [DLGMS] em `CDialogHolder::DoRenderDialogs()`.
+- Backup: `src/xrGame/UIDialogHolder.cpp.bak_dlgprobes_20261228_124931`
+- Branch de diagnostico: `diag/dlgms-menu60-20261228_124931`
+- Commit esperado: somente `src/xrGame/UIDialogHolder.cpp`.
+- Objetivo da build: identificar quais janelas UI consomem `dialogs_ms` (~22 ms).
+- Nenhum push para `limpeza/blocos`. Nenhuma otimizacao de render. Nenhum change em commandline/ltx/assets.
+
+## Bloco CUIDLG-MOVIE-CULPADA (20261228_140626)
+
+- Foco: menu 60 fps.
+- [DLGMS] agregado: CUIDialogWndEx = culpada (12.55 ms/frame media, 100% dos frames).
+- Leitura fria do ULTIMO bloco (Main menu steady): total_draw/frame ~24.37 ms, windows=2 (CUIDialogWndEx + msg_box~0). Logo CUIDialogWndEx ::Draw() ~24 ms/frame = praticamente todo dialogs_ms (23.71). Culpa absoluta, nao parcial.
+- Theora ainda ativo no mesmo last2000 (upload=34 decode=24 readback=34): hipotese fria = CUIDialogWndEx desenha o backdrop de movie/Theora do MENU (nao intro). Por isso Stage4 (renomear .ogm) nao parou: o movie do menu vem de outro caminho/asset.
+- Acao: mapeamento read-only de CUIDialogWndEx::Draw() + movie backdrop + gates (core.params/ltx/console). Relatorio: cuidlg_movie_map.txt
+- Se houver gate externo -> teste sem build. Senao -> proxima build cirurgica para gatear SO o movie do menu (nao intro).
+- Nenhum push, nenhuma alteracao de source, nenhuma build ainda.
+
+## Bloco CUIDLG-CORRECAO-GATES (20261228_140936)
+
+- Correcao fria: os `gate_core=2` do bloco anterior eram apenas `-video_diag` (log), NAO desligam Theora. Logo NAO ha teste sem build para movie do menu.
+- Culpa absoluta confirmada: `CUIDialogWndEx::Draw()` = 24.22 ms/frame no Main menu steady.
+- Suspeito duplo dentro dos 24 ms: (A) backdrop Theora do menu (itens video_window/video_water_crop shader hud\\movie); (B) readback/FBO de诊断 possivelmente incondicional (loga zeros mas pode pagar glReadPixels+FBO churn todo frame = GPU stall).
+- Acao: leitura do corpo real de CUIDialogWndEx (metodos/Draw) + gate real do readback em glSH_Texture.cpp 150-275 + quem referencia movie no src + XML do menu. Relatorio: cuidlg_draw_and_rb_gate.txt
+- Nenhum push, nenhuma alteracao de source, nenhuma build.
+
+## Bloco DLGFIX1-DIAG-GATE-DRYRUN (20261228_141657)
+
+- Foco: menu 60 fps. CULPADA: `CUIDialogWndEx::Draw()` ~24.22 ms/frame (Main menu steady).
+- Causa raiz fria (revisao glSH_Texture.cpp 150-275): bloco `if (telemetry.y_ptr)` roda INCONDICIONAL todo frame do Theora do menu, pagando (1) loop CPU avgY, (2) FBO gen/bind/`glCheckFramebufferStatus`/delete, (3) re-bind. O `glReadPixels` real ja e gated por MenuDebug (roda <=3x), por isso o readback loga zeros enquanto o churn de FBO e pago a toa = gambiarra de diagnostico virou gargalo.
+- PATCH 1 (proposto, dry-run): gatear o bloco por `log_this_frame` (`if (log_this_frame && telemetry.y_ptr)`). NAO toca no glTexSubImage2D real (upload funcional do video). Remove so o overhead de debug incondicional.
+- Diff salvo em `dlgfix1_patch.diff`. Nenhum arquivo editado, nenhum commit, nenhum push, nenhuma build.
+- Plano: autorizar -> aplicar local -> commit/push na branch diag -> rebuild Android -> medir. Se menu cair => era diagnostico. Se nao cair mas upload/decode real persistir => PATCH 2 (gate movie do menu, nao intro).
+
+## Bloco DLGFIX1-DRYRUN-V2 (20261228_141900)
+
+- Dry-run v1 falhou por whitespace: anchor tinha 12 espacos, real e 8 (confirmado pelo repr). Nada editado.
+- Dry-run v2 corrige anchor para 8 espacos e adiciona prova de cirurgia (hunks=1, minus=1, plus=3) + checagem de que glTexSubImage2D nao cai dentro do gate.
+- Decisao tecnica inalterada: bloco `if (telemetry.y_ptr)` e 100% diagnostico; gate por `log_this_frame` e seguro.
+- Nenhum arquivo editado, nenhum commit, nenhum push, nenhuma build.
+
+## Bloco DLGFIX1-APPLIED (20261228_142441)
+
+- Foco: menu 60 fps. PATCH 1 APLICADO na branch diag (commit 9f24f600c).
+- Mudanca cirurgica: `if (telemetry.y_ptr)` -> `if (log_this_frame && telemetry.y_ptr)` em glSH_Texture.cpp.
+- Efeito: o bloco de diagnostico (loop CPU avgY + FBO gen/bind/glCheckFramebufferStatus/delete) so roda nos frames de log (1 a cada 30), nao todo frame. Upload real (glTexSubImage2D) intacto.
+- Backup: `src/Layers/xrRenderGL/glSH_Texture.cpp.bak_dlgfix1_20261228_142441`
+- Staged cirurgico: somente o .cpp (MASTER_PLAN.md ficou local, nao committado).
+- Push: ok=1
+- Proximo: disparar Android na branch diag pelo browser (Actions -> Android -> Run workflow -> diag/dlgms-menu60-20261228_124931). Medir [DLGMS] de novo.
+  - Se dialogs_ms cair => era gambiarra de debug, causa raiz fechada.
+  - Se continuar caro com [VIDEODIAG] upload/decode real persistindo => PATCH 2 (gate movie do menu, nao intro).
+
+## Bloco DLGFIX1-MEDICAO-ANTES-DEPOIS (20261228_144530)
+
+=== COMPARACAO ANTES(#228) vs DEPOIS(#229) ===
+campo                 antes     depois    delta
+CUIDialogWndEx last      24.22     24.62    +0.40
+CUIDialogWndEx agg/f     12.55     13.02    +0.47
+MENU_MS.ui_ms med        23.93     23.09    -0.84
+MENU_MS.total_ms med     24.23     23.41    -0.82
+UI_MS.dialogs_ms med     23.71     23.01    -0.70
+VIDEODIAG last2000 up       34        29
+VIDEODIAG last2000 de       24        20
+VIDEODIAG last2000 rb       34        29
+ultimo_bloco: name=CUIDialogWndEx windows=2
+meta_60fps <= 16.67 ms
+
+=== VEREDITO ===
+>>> GATE_SEM_EFEITO_NO_DRAW: CUIDialogWndEx ~24.62 ms (antes 24.22). O churn nao era o custo do Draw().
+>>> O [VIDEODIAG] caiu no last2000 (gate pegou), mas o menu nao melhorou => custo e o upload/decode Theora real do menu. Proximo: PATCH 2.
+
+- Baseline #228 (so [DLGMS]): CUIDialogWndEx last=24.22 / dialogs=23.71 / VIDEODIAG last2000 up/dec/rb=34/24/34.
+- Build #229 = [DLGMS] + PATCH 1 (gate por log_this_frame). Relatorio: dlgfix1_compare.txt
+- Nenhum push, nenhuma alteracao de source alem do que ja estava committado.
+
+## Bloco CUIDLGEX-WINDOW-MAP (20261228_145023)
+
+- Foco: menu 60 fps.
+- PATCH 1 resultado: gate do diagnostico por `log_this_frame` reduziu logs, mas NAO reduziu `CUIDialogWndEx::Draw()` (~24.22 -> ~24.62 ms). Diagnostico incondicional refutado como custo principal.
+- Estado atual: build #229 = [DLGMS] + PATCH 1; HEAD local `9f24f600c`; src limpo.
+- Hipotese restante: custo real esta no caminho de render da janela `CUIDialogWndEx`, provavelmente backdrop Theora/movie ou filhos UI que usam `video_window`/`video_water`/`hud/movie`.
+- Acao: mapa read-only de source/gamedata/assets para identificar exatamente a janela e os assets/shaders. Relatorio: `cuidlgex_window_map.txt`.
+- Nenhum source alterado, nenhum push, nenhuma build.
+
+## Bloco DLGFIX2-TRUTH-PROBE (20261228_145630)
+
+- Foco: menu 60 fps.
+- Correcao fria da instrumentacao: `CUIDialogWndEx` e classe base de TODAS as janelas de script (nome fixo no ctor). O `[DLGMS]` agrega por nome => os 24.62 ms podem ser soma de varias janelas. Instrumentacao atual cega para janelas individuais.
+- Contradicao aberta: mapa secao4 = nenhum .ogm ativo no disco, mas log #229 ainda tem Theora upload=29. Preciso resolver antes de PATCH 2.
+- Acao: probe frio read-only (disco video_window*/.ogm/.pack + runtime LOAD name=/DBG-VTX movie + quem cria CUIDialogWndEx no menu + configs ampliados). Relatorio: dlgfix2_truth_probe.txt
+- Branching de decisao (sem achismo):
+  - Se runtime carrega video_window.ogm E disco tem o arquivo => backdrop do menu; PATCH 2 = gate movie so no menu (dry-run antes).
+  - Se runtime carrega Theora mas disco nao tem .ogm ativo => empacotado/outro caminho; localizar emissor real antes de gatear.
+  - Se CUIDialogWndEx for agregado de varias janelas de script => melhorar [DLGMS] para logar ponteiro/ID (outro build), NAO otimizar as cegas.
+- Nenhum source alterado, nenhum push, nenhuma build.
+
+## Bloco DLGFIX2-DB-VIRTUAL-CORRECAO (20261228_151028)
+
+- Foco: menu 60 fps.
+- CORRECAO DO MODELO MENTAL (usuario): os `.ogm` do backdrop do menu NAO estao extraidos fisicamente em gamedata; estao DENTRO dos `.db`/FS virtual do X-Ray. O caminho `\storage\...\gamedata\textures\ui\video_window.ogm` no log e o caminho LOGICO interno, nao arquivo em disco.
+- ERRO MEU ASSUMIDO: inferi "acesso Termux quebrado" pelo find vazio; o find vazio era a verdade (nao ha .ogm fisico). Erro adicional: procurei .pack/.game/.zip/.xdb/.bundle mas nao .db, entao o find de empacotados tambem voltou vazio.
+- IMPLICACAO: gate por arquivo fisico e inviavel (Stage3/4 fadados a falhar nesse vetor). Unico controle que independe do empacotamento = SOURCE/CONFIG (cvar/console/Core.Params/LTX).
+- Acao: confirmar empacotamento via rg -a nos .db + mapear gate do movie do menu no SOURCE. Relatorio: dlgfix2_db_and_source_gate.txt
+- Branching:
+  - Se houver cvar/console/LTX/Core.Params gate => teste SEM build, medir.
+  - Senao => PATCH 2 cirurgica no source (forcar default/pular static movie SO no menu, nao intro), dry-run antes.
+- Nenhum source alterado, nenhum push, nenhuma build.
+
+## Bloco DLGFIX2-GATE-FECHADO-SEM-EXTERNO (20261228_155904)
+
+- Foco: menu 60 fps.
+- DECISAO FECHADA: gate real do movie = dxUIRender.cpp:176-188 (use_movie = (v_dev>=v_need) && FS.exist(...".ogm")). NAO ha cvar/console/Core.Params/LTX que desligue movie (lista completa de Core.Params verificada: nenhum controla movie/video/background).
+- Logo: NAO ha teste sem build. Unico caminho = PATCH 2 no source: forcar use_movie=false SO no menu (nao intro), para os 3 backdrops (video_window/video_water/video_voroni) cairem para shader default (estatico) e matarem CTheoraSurface decode+upload por frame.
+- Modelo mental confirmado: .ogm do menu dentro dos .db (FS virtual); packed_files=76; renomear arquivo fisico jamais pararia o movie.
+- Acao: probe read-only do corpo de UpdateShaderName + flag de menu (Device.gm.m_menu / IsMenu / g_pMainMenu) para desenhar diff cirurgico. Relatorio: dlgfix2_menu_flag_probe.txt
+- Proximo: com o flag, montar diff do PATCH 2 e mostrar ANTES de aplicar (autorizacao). Se nao houver flag limpo de menu, avaliar alternativa (gate por contexto de render do menu).
+- Nenhum source alterado, nenhum push, nenhuma build.
+
+## Bloco DLGFIX2-THEORA-GATE-PROBE (20261228_160831)
+
+- Foco: menu 60 fps.
+- Alavanca do shader confirmada: dxUIRender::UpdateShaderName (use_movie = v_dev>=v_need && FS.exist .ogm). Flag de menu existe: g_pGamePersistent->m_pMainMenu->IsActive() / CMainMenu::IsActive().
+- Incognita 1 (bloqueia o diff): o gate do Theora upload/decode e o SHADER movie ou a EXTENSAO .ogm da textura? Se for extensao, forcar default NAO mata decode+glTexSubImage2D por frame.
+- Incognita 2 (bloqueia o diff): dxUIRender.cpp (camada render) pode incluir GamePersistent/MainMenu sem ciclo? Se nao, usar flag global g_ui_menu_active setado em CMainMenu::Activate/IR_OnActivate/IR_OnDeactivate.
+- Confirmacao fria: ps_fps_limit_in_menu=60 ja existe (device.cpp:27, rs_fps_limit_in_menu CMD4). O limitador nao e o gargalo; o frame leva ~24ms (>16.67) => cortar trabalho (Theora), nao mexer limitador.
+- Acao: probe read-only do gate CTheoraSurface (glSH_Texture.cpp + SH_Texture.cpp) + includes dxUIRender + hook Activate. Relatorio: dlgfix2_theora_gate_probe.txt
+- Proximo: com as duas incognitas resolvidas, montar diff do PATCH 2 no LOCAL correto (shader e/ou upload) e mostrar ANTES de aplicar (autorizacao).
+- Nenhum source alterado, nenhum push, nenhuma build.
+
+## Bloco DLGFIX2-ALVO-CORRIGIDO-APPLY_THEORA (20261228_161411)
+
+- Foco: menu 60 fps.
+- CORRECAO DE ALVO (probe anterior): o gate do Theora e a EXTENSAO .ogm (glSH_Texture.cpp:367 cria pTheora; :74 binda apply_theora; :96/:108/:162 fazem Update+Decompress+glTexSubImage2D por frame), NAO o shader. Forcar default em UpdateShaderName NAO mata o decode/upload. PATCH 2 correto = gatear bind apply_theora (:74) e/ou criacao pTheora (:367) por flag de menu.
+- Dependencia link confirmada: dxUIRender nao conhece game logic (0 refs). Caminho limpo = flag global g_ui_menu_active (padrao ps_fps_limit_in_menu em device.cpp:27), setado em CMainMenu::Activate/flActive, lido no gate do Theora.
+- Acao: probe read-only da anatomia do PATCH 2 (topo glSH_Texture, bind apply_theora + consumo, assinatura da fn de criacao, padrao do flag em device, bind desktop SH_Texture:65). Relatorio: dlgfix2_patch2_anatomy.txt
+- Proximo: com a anatomia, montar diff exato do PATCH 2 (gate no bind/criacao por g_ui_menu_active) e mostrar ANTES de aplicar (autorizacao).
+- Nenhum source alterado, nenhum push, nenhuma build.
+
+## Bloco DLGFIX2-DESIGN-CONGELADO-VS-PRETO (20261228_163438)
+
+- Foco: menu 60 fps.
+- Anatomia fechou o gate: custo por frame = apply_theora (Update+Decompress+glTexSubImage2D), NAO o bind (PostLoad nao re-roda por frame). Gate correto DENTRO de apply_theora (linha 88+).
+- Flag global sem device.h: ENGINE_API bool g_ui_menu_active em device.cpp (padrao g_bRendering:21 / ps_fps_limit_in_menu:27); extern em glSH_Texture.cpp + MainMenu.cpp.
+- Hook: 3 escritas de flActive em CMainMenu::Activate (202 TRUE, 241 FALSE, 322 FALSE); leituras 608/621/667 ignoradas. Intro nao tocado (roda antes de Activate).
+- TRADE-OFF VISUAL (decisao do usuario): nao ha fallback estatico (log found=0). (A) pular upload => fundo PRETO (3 arquivos, sem header). (B) congelar no 1o frame => fundo PARADO (4 arquivos, +1 bool no header de CTexture). Recomendacao fria: (B) congelado (limpo, sem gambiarra visual).
+- Acao: probe read-only do header CTexture (membros pTheora/pSurface/flags) + corpo completo de apply_theora (88-fechamento) + glBindTexture final, para desenhar diff correto de (B) [ou (A)]. Relatorio: dlgfix2_ctexture_header_probe.txt
+- Proximo: dry-run do PATCH 2 (mostra diff, nao edita) -> autorizacao -> aplicar -> commit/push -> build -> medir.
+- Nenhum source alterado, nenhum push, nenhuma build.
+
+## Bloco DLGFIX2-PATCH2-DRYRUN-CONGELADO (20261228_163845)
+
+- Foco: menu 60 fps.
+- CORRECAO header: TextureDescrManager.h era CTextureDescrMngr (regex casou substring), NAO CTexture. Irrelevante: gate congelado nao precisa de membro novo.
+- CORRECAO design: corpo de apply_theora mostra glBindTexture(desc,pSurface) na linha 94 ANTES do Update/Decompress/glTexSubImage2D. Logo freeze = return condicionado a g_ui_menu_active entre bind(94) e Update(96). Sem bool no header. 3 arquivos, 0 header.
+- PATCH 2 (congelado): device.cpp define ENGINE_API bool g_ui_menu_active=false; MainMenu.cpp extern + set true/false nas 3 escritas de flActive (202/241/322); glSH_Texture.cpp extern + gate if(g_ui_menu_active) return apos glBindTexture. Intro nao tocada (flag falso antes de Activate).
+- Risco anotado: ENGINE_API deve resolver em glSH_Texture/MainMenu (cross-module, padrao g_bRendering). Se build reclamar, incluir header de ENGINE_API.
+- Dry-run valida unicidade de cada anchor + coerencia bind<gate<update. Diff salvo em dlgfix2_patch2.diff. Nenhum arquivo editado, nenhum commit, nenhum push, nenhuma build.
+- Proximo: autorizacao ("aplica") -> apply local (backup .bak) -> commit/push branch diag -> build Android -> medir [DLGMS]/dialogs_ms (esperado cair de ~24.6 para <=16.67).
+
+## Bloco DLGFIX2-BUG-DRYRUN-V1-PRETO (20261228_164317)
+
+- Foco: menu 60 fps.
+- BUG ASSUMIDO do dry-run v1 (PATCH 2 congelado): o gate `if (g_ui_menu_active) return;` retorna ANTES do primeiro glTexSubImage2D. Como o menu e a primeira tela, pSurface nunca e populada no menu => risco de fundo PRETO, nao congelado. Validacao de ancora nao pega erro de ordem logica.
+- CORRECAO: membro bool m_theora_menu_frozen no header REAL de CTexture; gate v2 = popular 1x no 1o frame do menu, congelar nos seguintes, resetar fora do menu. Intro intacta.
+- Acao: probe read-only do header real de CTexture (classe com pTheora E apply_theora, sem substring; o anterior era CTextureDescrMngr) + includers (custo de recompilacao) + confirmar que Load() nao popula superficie (se populasse, v1 nao daria preto). Relatorio: dlgfix2_ctexture_real_header.txt
+- Proximo: com o header real, dry-run v2 do PATCH 2 (com membro) -> autorizacao -> apply -> build -> medir.
+- Nenhum source alterado, nenhum push, nenhuma build. Dry-run v1 NAO aplicado.
+
+## Bloco DLGFIX2-LOAD-POPULA-REVERTE-PRETO (20261228_165239)
+
+- Foco: menu 60 fps.
+- ATUALIZACAO DA HIPOTESE: probe do header real (SH_Texture.h, ECORE_API CTexture, 3 includers) + indicio no Load mostram glTexSubImage2D (abs 435/440) DENTRO do Load, provavelmente no ramo .ogm. Se confirmado no if(.ogm), o Load JA popula pSurface => gate v1 (return apos glBindTexture) = congelado real, SEM preto => v1 (3 arquivos, 0 header) basta.
+- Se 435/440 cairem no else (textura normal), ramo .ogm so aloca => v1 daria preto => v2 (4 arquivos) com bool m_theora_menu_frozen em SH_Texture.h (recompilacao trivial: Shader.h, glState.h, R_Backend_Runtime.h).
+- Acao: probe read-only da estrutura if/else + corpo critico do Load (numeros absolutos) para decidir v1 vs v2 com DADO, nao suposicao. Relatorio: dlgfix2_load_body_probe.txt
+- Proximo: dry-run (v1 ou v2) com diff mostrado ANTES de aplicar -> autorizacao -> apply -> commit/push branch diag -> build -> medir [DLGMS]/dialogs_ms (esperado <=16.67).
+- Nenhum source alterado, nenhum push, nenhuma build. Dry-run v1 NAO aplicado ainda.
+
+## Bloco DLGFIX2-V2-CONGELADO-REAL (20261228_165526)
+
+- Foco: menu 60 fps.
+- CONFIRMADO PELO CORPO DO Load (abs 367-445): o glTexSubImage2D do Load esta no ramo .ogm mas popula PRETO (0xFF000000u, comentario 'opaque black'). O frame real so vem em apply_theora (Update+Decompress+upload). Logo v1 (return imediato) = PRETO no menu; indicio 'Load popula frame' estava ERRADO.
+- DECISAO: PATCH 2 v2 = congelado real. 4 arquivos: SH_Texture.h (+bool m_theora_menu_frozen, recompilacao trivial 3 includers); device.cpp (ENGINE_API bool g_ui_menu_active); MainMenu.cpp (extern + 3 hooks flActive 202/241/322); glSH_Texture.cpp (extern + gate: 1o frame do menu cai e popula, seguintes retornam na superficie bindada, fora do menu reseta). Intro intacta.
+- Dry-run v2 valida 4 anchors + coerencias bind<gate<frozen<update e membro-na-classe. Diff salvo em dlgfix2_patch2_v2.diff. Nenhum arquivo editado, nenhum commit, nenhum push, nenhuma build.
+- Proximo: autorizacao ('aplica') -> apply local (backup .bak) -> commit/push branch diag -> build Android -> medir [DLGMS]/dialogs_ms (esperado cair de ~24.6 para <=16.67, fundo congelado nao preto).
+
+## Bloco DLGFIX2-V2-UNION-BUG-NAO-APLICAR (20261228_170318)
+
+- Foco: menu 60 fps.
+- BUG ASSUMIDO do dry-run v2: o bool m_theora_menu_frozen foi inserido DENTRO do union { u32 m_play_time; u32 seqMSPF; } (SH_Texture.h ~178-181). Unions compartilham memoria => o bool sobrescreveria/leria o mesmo byte de m_play_time (tempo Theora) e seqMSPF (sequencias) => corrupcao silenciosa + NSDMI invalido em union. Validacao de ancora passou porque o texto e unico, mas o LUGAR (union) esta errado. coer_member_in_class so checou 'na classe', nao 'fora do union'. Erro meu de design de validacao.
+- DECISAO: NAO APLICAR v2. Membro frozen deve ser membro de dados SEPARADO da classe CTexture, FORA do union. Candidato: logo apos 'CTheoraSurface* pTheora;' (~174), que e fora do union e ligado ao Theora.
+- Acao: probe read-only do corpo do header 150-210 + limites do union + contexto pTheora + mapa de ifdef (confirmar pTheora comum a GLES, pois o gate roda em glSH_Texture.cpp/Android) + candidatos de anchor fora do union. Relatorio: dlgfix2_header_union_probe.txt
+- Proximo: dry-run v3 com anchor corrigido (membro fora do union) -> mostrar diff -> autorizacao -> apply -> build -> medir.
+- Nenhum source alterado, nenhum push, nenhuma build. v2 NAO aplicado.
+
+## Bloco DLGFIX2-V3-ANCHOR-FORA-UNION (20261228_170612)
+
+- Foco: menu 60 fps.
+- v3 corrige o bug do v2: membro m_theora_menu_frozen inserido APOS 'CTheoraSurface* pTheora;' (linha 174), FORA do union (178-182). NSDMI valido (membro normal, nao union).
+- Confirmado comum a GLES: linhas 171-176 (bind/pAVI/pTheora/m_material/m_bumpmap) nao estao sob #if; conditionalizados so em 153-159 e 188-211. Logo glSH_Texture.cpp (Android) enxerga o membro; sem guard no header.
+- Coerencias novas do v3: member_outside_union (idx bool < idx union) + no_ifdef_in_segment (trecho public:->union sem #if) + member_in_class + bind<gate<frozen<update.
+- Dry-run v3 salva diff em dlgfix2_patch2_v3.diff. Nenhum arquivo editado, nenhum commit, nenhum push, nenhuma build. v2 NAO aplicado.
+- Proximo: se VALIDACAO_OK + 4 coerencias OK + diff com bool apos pTheora, autorizacao ('aplica') -> apply local (backup .bak nos 4) -> commit/push branch diag -> build Android -> medir [DLGMS]/dialogs_ms (esperado <=16.67, fundo congelado).
+
+## Bloco DLGFIX2-V3B-DEPTH-ZERO (20261228_171452)
+
+- Foco: menu 60 fps.
+- v3: diff CORRETO (bool apos pTheora, fora do union; gate bind<flag<frozen<update). 3 coerencias estruturais OK. 4a coerencia (no_ifdef_in_segment) FALHOU por BUG NA MINHA VERIFICACAO (string-match frágil do comentario 'public: // Public class members' que nao casou => seg='' => FALHA falsa). O trecho real 162-178 nao tem #if (confirmado pelo mapa de ifdef do probe anterior: linhas 171-176 nao condicionadas).
+- v3b: MESMO diff do v3. Substitui a 4a coerencia frágil por checagem DETERMINISTICA de depth pre-processador na linha do bool (#if/#ifdef/#ifndef incrementam, #endif decrementa; depth deve ser 0). Se depth=0, bool comum a GLES/desktop, provado mecanizado sem casar comentario.
+- Risco residual (nao de patch, de build): ENGINE_API cross-module (device.cpp -> MainMenu/glSH). Padrao g_bRendering (ENGINE_API bool em device.cpp:21) sugere OK; se build reclamar 'ENGINE_API undeclared', incluir header de ENGINE_API. Detectavel so no build.
+- Nenhum arquivo editado, nenhum commit, nenhum push, nenhuma build. v2 e v3 NAO aplicados.
+- Proximo: se v3b der TUDO_OK (4 coerencias), autorizacao ('aplica') -> apply local (backup .bak nos 4) -> commit/push branch diag -> build Android -> medir [DLGMS]/dialogs_ms (esperado <=16.67, fundo congelado).
+
+## Bloco DLGFIX2-V3BFIX-SYNTAX (20261228_172114)
+
+- Foco: menu 60 fps.
+- v3b anterior abortou com SyntaxError POR MEU TYPO (walrus `coerc :=` solto em `and`, linha duplicada). Abort no parse => NADA foi escrito (nem diff, nem fontes). Estado travado: head 9f24f600c, src limpo.
+- v3b-fix: MESMO diff do v3 (ja provado: 3 coerencias estruturais OK + bool apos pTheora fora do union). Correcao apenas da linha `all_ok` (uma atribuicao, sem walrus) para computar a 4a coerencia deterministica (depth pre-processador=0 na linha do bool).
+- Depth-zero tambem confirmado manualmente pelo mapa de ifdef (linhas 171-176 nao condicionadas; bool na 175).
+- Risco residual (nao de patch, de build): ENGINE_API cross-module (device.cpp -> MainMenu/glSH). Padrao g_bRendering (ENGINE_API bool em device.cpp:21) sugere OK; se build reclamar 'ENGINE_API undeclared', incluir header de ENGINE_API. Detectavel so no build.
+- Este e o ULTIMO dry-run. Nenhum arquivo editado, nenhum commit, nenhum push, nenhuma build.
+- Proximo: se TUDO_OK (4 coerencias, depth=0), autorizacao ('aplica') -> apply local (backup .bak nos 4) -> commit/push branch diag -> build Android -> medir [DLGMS]/dialogs_ms (esperado <=16.67, fundo congelado).
+
+## Bloco DLGFIX2-APPLIED-V3B (20261228_201044)
+
+- Foco: menu 60 fps. PATCH 2 v3b APLICADO na branch diag (commit 9fc696a39).
+- Mudanca: congela backdrop Theora do menu apos o 1o frame. 4 arquivos: SH_Texture.h (+bool m_theora_menu_frozen fora do union, depth0 linha175); device.cpp (ENGINE_API bool g_ui_menu_active); MainMenu.cpp (extern + 3 hooks flActive 202/241/322); glSH_Texture.cpp (extern + gate bind->flag->frozen->update).
+- Efeito: 1o frame do menu popula a superficie de verdade; frames seguintes so rebindam e retornam (pulam Update/Decompress/glTexSubImage2D); fora do menu reseta e reanima. Intro intacta (flag falso antes de Activate). Fundo PARADO, nao preto.
+- Validacao antes do commit: anchors unicos revalidados; 6 coerencias OK; diff aplicado == dlgfix2_patch2_v3b.diff byte-a-byte + SHA256 match; staged == exatamente os 4 (LC_ALL=C sort).
+- Backups: *.bak_dlgfix2_20261228_201044 (4 arquivos, auditoria).
+- Staged cirurgico: somente os 4 .cpp/.h (MASTER_PLAN.md, .bak, .diff ficaram de fora).
+- Push: ok=1
+- Risco residual (so o build revela): ENGINE_API cross-module (device.cpp -> MainMenu/glSH). Padrao g_bRendering sugere OK; se build reclamar 'ENGINE_API undeclared', corrijo incluindo header de ENGINE_API na mesma branch, sem recomecar.
+- Proximo: disparar Android na branch diag pelo browser (Actions -> Android -> Run workflow -> diag/dlgms-menu60-20261228_124931), como no #229. Medir [DLGMS]: esperado CUIDialogWndEx Draw cair de ~24.62 para <=16.67 e dialogs_ms <=16.67.
+  - Se cair => causa raiz fechada (backdrop movie do menu); tornar gate permanente (merge branch limpa) + reconfirmar 60fps visual.
+  - Se nao cair => custo nao era so o Theora do menu; instrumentar gap restante sem chute.
+
+## Bloco DLGFIX2-COMPARE3-230 (20261228_202901)
+
+- Foco: menu 60 fps. Build #230 (commit 9fc696a39) VERDE => risco ENGINE_API refutado.
+- Baselines: #228 CUIDialogWndEx last=24.22 / dialogs=23.71 / vid 34/24/34. #229 last=24.62 / dialogs=23.01 / vid 29/20/29.
+- Atual (#230 esperado): CUIDialogWndEx Draw <=16.67 e VIDEODIAG last2000 caindo drasticamente (gate congelou apply_theora).
+- Discriminacao fria vid_dropped: separa gate-pegou-e-resolveu / gate-pegou-mas-custo-era-outro / gate-nao-pegou.
+- Protecao APK-errado: extrai commit do cabecalho do log; se != 9fc696a39, veredito = APK_ERRADO.
+- Relatorio: dlgfix2_compare3.txt
+
+=== COMPARACAO #228 vs #229 vs ATUAL ===
+campo                 #228      #229      atual     delta_vs_229
+CUIDialogWndEx last     24.22    24.62     0.96     -23.66
+CUIDialogWndEx agg/f    12.55    13.02     8.80      -4.22
+MENU_MS.ui_ms med       23.93    23.09     2.50     -20.59
+MENU_MS.total_ms med    24.23    23.41     3.08     -20.33
+UI_MS.dialogs_ms med    23.71    23.01    23.01      +0.00
+VIDEODIAG last2000 up      34       29        0
+VIDEODIAG last2000 de      24       20        0
+VIDEODIAG last2000 rb      34       29        1
+ultimo_bloco: name=CUIDialogWndEx windows=2
+meta_60fps <= 16.67 ms ; commit_no_log=459313384 build_no=0
+
+=== VEREDITO ===
+>>> APK_ERRADO: commit no log = 459313384 (esperado 9fc696a39 do #230).
+>>> Voce mediu o APK errado (ex.: #229=9f24f600c). Reinstale o APK do build #230, force stop, navegue, rode de novo.
+
+- Nenhum push, nenhuma alteracao de source alem do que ja estava committado (9fc696a39).
+
+## Bloco DLGFIX2-FALSO-POSITIVO-E-CAUSA-RAIZ-FECHADA (20261228_203628)
+
+- Foco: menu 60 fps. Build #230 (commit 9fc696a39) instalado e medido.
+- FALSO POSITIVO do coletor compare3: rotulou APK_ERRADO porque `rg -m1 'commit['` pegou o cabecalho do TOPO do log. engine_early.log e ANEXADO (criado uma vez; cabecalho de commit fica no topo = sessao mais antiga #228=459313384). Sessoes #229/#230 anexadas abaixo sem reescrever cabecalho. Erro do MEU script, nao do APK.
+- EVIDENCIA TRIPLA de #230 + PATCH2 funcionando: (1) observacao visual do usuario = animacoes estaticas + fps subiu (congelamento exclusivo do v3b; #229 nao congelava); (2) VIDEODIAG tail=0/0/1 (apply_theora congelado; #229 era 29/20/29); (3) ultimo bloco [DLGMS] CUIDialogWndEx Draw=0.96 ms (queda 24.62->0.96, <=16.67).
+- VEREDITO REAL: CAUSA_RAIZ_FECHADA. O backdrop Theora do menu ERA o gargalo. dialogs_ms med=23.01 do compare3 era MISTURA do log inteiro, nao da #230.
+- Isolamento da sessao #230 (fronteira EXATA): relatorio dlgfix2_session230_final.txt.
+- Proximo (proposta, aguardando autorizacao): tornar gate PERMANENTE = merge branch diag/dlgms-menu60-20261228_124931 -> branch limpa, com diff mostrado antes de aplicar; depois reconfirmar 60fps visual estavel no menu.
+
+=== SESSAO #230 ISOLADA vs BASELINES ===
+fronteira=EXATA last_commit_no_log=9fc696a39
+campo                 #228      #229      #230      delta_vs_229
+CUIDialogWndEx Draw     24.22    24.62     0.96     -23.66
+MENU_MS.ui_ms med       23.93    23.09     1.54     -21.55
+MENU_MS.total_ms med    24.23    23.41     2.02     -21.39
+UI_MS.dialogs_ms med    23.71    23.01       NA         NA
+VIDEODIAG sessao up        34       29        3
+VIDEODIAG sessao de        24       20        0
+VIDEODIAG sessao rb        34       29        3
+ultimo_bloco: name=CUIDialogWndEx windows=2 window_ms=1001.74 total_draw_ms=75.31
+meta_60fps <= 16.67 ms
+
+=== VEREDITO (por DADO da sessão, não por cabeçalho) ===
+>>> CAUSA_RAIZ_FECHADA: gate pegou (VIDEODIAG 78->6) e CUIDialogWndEx Draw = 0.96 ms (<=16.67).
+>>> O backdrop Theora do menu ERA o gargalo. Confirmado por dado isolado da sessão #230.
+>>> Proximo: tornar gate PERMANENTE (merge branch diag -> limpa) + reconfirmar 60fps visual estável.
+>>> AVISO GAP: window_ms(1001.74) >> total_draw_ms(75.31): custo FORA dos Draw() (setup RT/state/flush).
+
+- Nenhum push, nenhuma alteracao de source alem do que ja estava committado (9fc696a39).
+
+
+## Bloco CAUSA-MENU-ABAIXO-60FPS-PAUSA-E-TAREFA-CAMPO (20261228_224132)
+
+- Foco: menu 60 fps. Estado: head 9fc696a39, branch diag/dlgms-menu60-20261228_124931, src limpo.
+- PAUSA DECLARADA (decisao do usuario): NAO cravar, NAO merge, NAO cherry-pick, NAO remover, NAO otimizar individual nada ate mapear TODOS os caminhos de custo do menu. Racional: consertar so o Theora e depois descobrir que fonte/state/present tambem pesa = acumular patch caro e gambiarra. Primeiro o MAPA completo, depois a ordem de ataque com dado. Um problema por vez, mas o mapa vem antes.
+
+### CAUSA FECHADA COM DADO (fatia Theora)
+- Build #230 (commit 9fc696a39), sessao isolada por FRONTIERA EXATA (cabecalho commit[9fc696a39...] na linha 12533 do engine_early.log):
+  - CUIDialogWndEx Draw: 24.62 ms (#229) -> 0.96 ms (#230). MENU_MS.ui_ms med: 23.09 -> 1.54. MENU_MS.total_ms med: 23.41 -> 2.02.
+  - VIDEODIAG sessao: up=3 decode=0 readback=3 (assinatura do congelado: 3 texturas populam 1 frame cada e param; zero decode no steady state).
+  - dialogs_ms med = NA porque despencou ABAIXO do threshold do filtro (dia>=5) = vitoria, nao ausencia de dado.
+- Conclusao: o backdrop Theora do menu (ui\video_window, ui\video_water_crop, ui\video_voroni_crop, shader hud\movie) ERA ~24 ms/frame no caminho apply_theora. Congelado via PATCH 2 v3b (g_ui_menu_active + m_theora_menu_frozen). ISSO E FALLBACK, nao solucao nativa.
+
+### CAUSA ABERTA DO MENU ABAIXO DE 60 FPS (o que AINDA nao achamos)
+- O menu INTEIRO nao esta mapeado. A fatia Theora estava; o resto nao.
+- GAP observado: ultimo bloco [DLGMS] da #230 mostra window_ms=1001.74 >> total_draw_ms=75.31 (~33 ms/frame wall-clock vs ~2.5 ms/frame de Draw). Isso e custo FORA dos Draw() (setup RT/viewport, flush, present/swapchain, sync) OU idle/vsync normal. NAO cravado.
+- Candidatos NAO medidos dentro do caminho por frame do menu:
+  1. Sub-partes do proprio Theora (agregado ~24 ms, mas nao quebrado): swap R<->B em CPU (O(w*h)/frame, so __ANDROID__), glTexSubImage2D sincrono (~4.5 MB/frame CPU->GPU com stall), glGetError flush no hot path, Update decode.
+  2. Fontes/texto: atlas de fonte, draw de glyphs, CUIFont, shader de fonte.
+  3. Geometria/vertices: quads, listas, CreateUIGeom, vertex buffer.
+  4. State changes: SetShader, glBindTexture, blend, scissor, viewport, RCache.StateManager.Override*.
+  5. Setup de render target / FBO (gen/bind/delete), clear.
+  6. Flush/sync/present: glFinish/glFlush/glGetError, swapchain, RenderBegin/End, present.
+  7. Script/Lua: callbacks, OnRender, SendMessage por frame.
+  8. Outro movie/intro ativo no menu (confirmar que intro nao e tocada pelo gate; mapear se ha outro movie).
+- NENHUM desses tem numero ainda. Sao candidatos por leitura de codigo, nao por dado.
+
+### POR QUE O PORT E CARO MESMO COM VIDEO LEVE (resposta a duvida do usuario; Winlator vs Port)
+- O decode Theora e LEVE nos dois ambientes (por isso Winlator anima em 100 fps). O custo e o CAMINO pos-decode que o GLES port impoe e o DirectX/Winlator nao:
+  - DX/Winlator: LockRect -> decode DIRETO na VRAM (um copy) + shader YUV2RGB na GPU + sync implicita barata.
+  - Port GLES: buffer CPU + glTexSubImage2D SINCRONO (stall driver mobile) + swap R<->B em CPU pixel a pixel (so __ANDROID__) + glGetError flush no hot path.
+- Evidencia de codigo (comentarios que confirmam workarounds caros, nao solucao): glSH_Texture.cpp Load = "Direct CPU upload path; avoids PBO/BGRA pitfalls on Android GLES"; apply_theora = loop swap R<->B sob #if defined(__ANDROID__). O video e leve; o PORT o tornou pesado ao reimplementar o upload.
+- Implicacao: a resolucao NATIVA nao e congelar (fallback). E remover overhead de port (ativar YUV2RGB no GLES, upload assincrono/PBO de verdade, tirar glGetError do hot path) — MAS qual remover depende de dado, nao de chute. Por isso o mapa vem antes.
+
+### TAREFA DE CAMPO (Opencode) — briefing entregue no chat
+- Objetivo: mapear TODOS os caminhos de custo de render do menu (nao so Theora), categorizar, ranquear POR EVIDENCIA/DADO (MEDIDO/ESTIMADO/NAO-MEDIDO), comparar com pipeline DX/Winlator, e propor ORDEM DE ATAQUE SEM aplicar nada.
+- Restricoes duras: somente leitura/analise/escrita do relatorio. Nenhuma edicao de source, nenhum git commit/push, nenhum build, nenhum merge/cherry-pick, nenhuma aplicacao de patch. Saida deterministica: sem dado => NAO-MEDIDO, nao inventar numero.
+- Saída esperada: opencode_menu_cost_map.md no repo (sumario, tabela de categorias ranqueada, seccao overheads port-vs-DX, seccao gap window_ms>>total_draw, seccao ordem de ataque proposta, seccao o-que-nao-da-pra-saber-sem-medir, anexos codigo:linha e log:sessao).
+- Execucao: o usuario cola o briefing na SESSAO DEDICADA do Opencode (Termux). O assistente NAO executa o Opencode; entrega o briefing e registra o resultado depois.
+
+### PLACEHOLDER PARA O MAPA COMPLETO
+- Quando o relatorio do Opencode voltar, registrar aqui a subseccao "MAPA-COMPLETO-DO-MENU (Opencode)" com as categorias ranqueadas por dado, e SO ENTAO decidir caminhos/ordem de otimizacao (remover overhead de port vs congelar como fallback), sem cravar antes do mapa.
+- Nenhum merge/commit/push/build/edicao de source foi feito neste bloco. So append ao MASTER_PLAN.md local.
+
+
+## Bloco MAPA-COMPLETO-DO-MENU-OPENCODE (20261228_232617)
+
+- Foco: menu 60 fps. Mapa completo de custo de render do menu produzido pelo Opencode (tarefa de campo, somente leitura/analise). Relatorio: opencode_menu_cost_map.md.
+- Causa raiz do menu <60 fps AGORA MAPEADA: nao e so o Theora. E uma cadeia de 5 overheads de port (upload sincrono glTexSubImage2D, swap R<->B CPU, glGetError flush, YUV2RGB shader inativo no GLES, sem PBO) + gap present/swapchain. O Theora era o maior (~24 ms), mas o mapa revela outros candidatos.
+- Gap window_ms(990) >> total_draw_ms(84) EXPLICADO PARCIALMENTE: H4 (Sleep por ps_fps_limit_in_menu=60, device.cpp:394-395) provavelmente domina; H1/H2 (present/setup RT) ainda nao medidos. Nao e "custo", e limitador de FPS.
+- Contradiccao critica: log #230 linha 12737 mostra bShaderYUV2RGB=1, mas xrTheora_Surface.cpp:223 comenta "GLES UI shader does NOT convert YUV->RGB, so we must always take the CPU path" e :260 forca CPU. Se verdade, ativar YUV2RGB no GLES pode ser a correcao mais simples e de maior impacto. Precisa confirmar lendo codigo real.
+- Inconsistencia video_window.ogm: 3 OGM carregados, mas so 2 tem apply_theora ativo no log (#1 e #2); video_window (336x176) nao tem VIDEODIAG upload na sessao #230. Pode ser (a) nao toca no menu (so 2 texturas pesam), ou (b) toca mas gate log_this_frame cortou. Precisa verificar com instrumentacao.
+- Ordem de ataque proposta pelo Opencode (SEM aplicar): (1) ativar YUV2RGB no GLES, (2) PBO assincrono, (3) remover swap CPU, (4) remover glGetError, (5) investigar present. Mas nao mediu qual sub-parte do Theora domina. Ordem e estimada, nao cravada.
+- PROXIMO PASSO (proposto, nao aplicado): bloco de instrumentacao dry-run do apply_theora para separar custo em sub-partes (decode vs swap vs upload vs glGetError). Com diff mostrado antes de aplicar. Isso decide a ordem de ataque com dado, nao estimativa.
+- Nenhum source alterado, nenhum commit/push/build/merge. So append ao MASTER_PLAN.md local.
+
+### RELATORIO COMPLETO DO OPENCODE (opencode_menu_cost_map.md)
+
+# Mapa completo de custo de render do MENU — XRay port Android GLES
+
+**Repositório:** ~/xray-16
+**Branch:** diag/dlgms-menu60-20261228_124931
+**HEAD:** 9fc696a39b3fafec88ed142537d34ae7f0ecc9e2
+**Ambiente:** Termux (Android), OpenGL ES 3.2 nativo (Adreno 616), sem Vulkan, sem tradução/emulação gráfica.
+**Restrições:** somente leitura/análise. Nenhuma edição de source, build, commit, push, merge ou cherry-pick.
+
+---
+
+## 1. Sumário executivo
+
+O menu do port Android GLES roda abaixo de 60 fps porque o backdrop Theora do menu custa ~24 ms/frame no caminho `CTexture::apply_theora` (`src/Layers/xrRenderGL/glSH_Texture.cpp:89`). Essa é a causa PROVADA por dado e já fechada por fallback (PATCH 2 v3b: `g_ui_menu_active` em `src/xrEngine/device.cpp` + gate em `CMainMenu::Activate` `src/xrGame/MainMenu.cpp:184` + gate em `apply_theora` `glSH_Texture.cpp:100`), que derruba `CUIDialogWndEx.Draw` de 24.62→0.96 ms, `MENU_MS.ui_ms` 23.09→1.54 e `total_ms` 23.41→2.02 (`engine_early.log` build #230, sessão a partir da linha 12533). Esse congelamento É fallback, não solução nativa animando.
+
+O que permanece ABERTO: o mapa completo do menu inteiro, incluindo o gap `window_ms >> total_draw_ms` observado no último bloco [DLGMS] de #230 (linhas 1947-1948: `window_ms=990.70` vs `total_draw_ms=84.32`). A tese principal (não assumida como verdade) é que o vídeo Theora é leve em decode nos dois ambientes; o que pesa no port é o caminho pós-decode imposto pelo GLES (upload síncrono CPU→GPU `glTexSubImage2D` + swap R↔B em CPU pixel a pixel sob `#if __ANDROID__` + `glGetError` flush no hot path), vs `LockRect` direto na VRAM + shader YUV2RGB na GPU no DirectX/Winlator. Cada achado abaixo é classificado [MEDIDO]/[ESTIMADO]/[NÃO-MEDIDO] com rastreabilidade.
+
+---
+
+## 2. Tabela de categorias ranqueada por evidência
+
+| # | Categoria | Mecanismo (arquivo:linha) | Estado | Número | Comparação DX/Winlator | Candidato a remoção nativa? |
+|---|-----------|---------------------------|--------|--------|------------------------|-----------------------------|
+| 1 | Theora backdrop — decode + upload síncrono | `glSH_Texture.cpp:111-123` (`Update` + `DecompressFrame` + `glTexSubImage2D`); `xrTheora_Surface.cpp:54-330` (decode YUV→RGB CPU) | [MEDIDO] (agregado) | ~24 ms/frame aplicado (PATCH 2 v3b); `VIDEODIAG` upload #1..#390 (log #230 linhas 12809, 12845, etc.) | DX: `LockRect` direto na VRAM + `UpdateTexture` (`SH_Texture.cpp:99-105`), sem cópia CPU intermediária; Winlator roda 100 fps no mesmo vídeo | Sim — upload síncrono + swap CPU são overhead de port |
+| 2 | Theora — swap R↔B CPU pixel a pixel | `glSH_Texture.cpp:153-160` (loop `for idx < frame.size()` sob `#if defined(__ANDROID__)`) | [ESTIMADO] | Não separado do upload; frame 432×160 (69120 px) e 576×416 (239616 px) | DX: `LockRect` recebe dados já no formato de destino; sem swap CPU | Sim — overhead de port (`__ANDROID__` only) |
+| 3 | Theora — `glGetError` flush no hot path | `glSH_Texture.cpp:173,175,182` (`while(glGetError())`, `err_before`, `err_after`) | [ESTIMADO] | `glErr_before=0x0, glErr_after=0x0` (log #230 linhas 12809, 12845...) | DX: `R_CHK`/`CHK_DX` sem `glGetError` loop; não há equivalente de flush GL | Sim — overhead de port |
+| 4 | Theora — FBO gen/bind/readback/delete (diag) | `glSH_Texture.cpp:227-269` (gated `log_this_frame && telemetry.y_ptr`) | [MEDIDO] (gated OFF no #230) | Executado só nos primeiros 5 uploads e múltiplos de 30 (`glSH_Texture.cpp:171`); GPU readback center `raw_bytes=00000000` (log #230 linhas 12817, 12846...) | DX: não há equivalente | Sim — custo diagnóstico, remover/desligar |
+| 5 | Theora — YUV2RGB shader inativo no GLES | `hud_movie.s` (`res/gamedata/shaders/gl/hud_movie.s:2` usa `yuv2rgb`); `xrTheora_Surface.cpp:163` (`bShaderYUV2RGB = HWSupportsShaderYUV2RGB()`); `xrTheora_Surface.cpp:260` (`if (!bShaderYUV2RGB || kGlesForceCpuYuv2Rgb)` → CPU path) | [MEDIDO] | `bShaderYUV2RGB=1, kGlesForceCpuYuv2Rgb=0, __ANDROID__=1, XR_PLATFORM_GLES=1` (log #230 linha 12737); decode CPU ativo (`DecompressFrame` linhas 262-289) | DX: shader YUV2RGB na GPU; `DecompressFrame` ramo `else` (linhas 291-328) empacota YUVA direto | Sim — ativar shader YUV2RGB no GLES remove decode CPU |
+| 6 | Fontes/texto — atlas de glyphs + draw por string | `src/xrUICore/CUIFont.cpp` (atlas), `CMainMenu::OnRenderPPUI_main` `MainMenu.cpp:533` (`UI().RenderFont()`) | [NÃO-MEDIDO] | `font_ms=0.01` (UI_MS, log #230 linhas 13066, 14484...) | DX: mesmo caminho `dxUIRender`; não sinalizado como caro | Não (baixo custo) |
+| 7 | Geometria/vertices — quads, VB, PushPoint | `CUIStaticItem.RenderInternal` (`DBG-VTX` log #230 linhas 12819, 13061...); `RImplementation.Vertex.Unlock` + `RCache.Render` (`r2_R_render.cpp:197-201`) | [NÃO-MEDIDO] | `menu_verts=318.0`, `menu_draws=15.0` (MENU_MS, log #230 linhas 13080, 14485) | DX: equivalente `dxUIRender`; mesma contagem de draws/verts | Não (baixo custo) |
+| 8 | State changes — SetShader/bind/blend/scissor | `dxUIRender.SetShader` (`DBG-VTX` repetido, log #230 linhas 12820, 13060...); `MENU_MS` `statechg=15.0`, `texbinds=10.0`, `setrt=3.0` | [NÃO-MEDIDO] | `statechg=15.0`, `texbinds=10.0` (MENU_MS, log #230) | DX: mesma contagem; não sinalizada como cara | Não (baixo custo) |
+| 9 | Setup RT / FBO / clear | `u_setrt` (`GL_MENU_DIAG` log #230 linhas 12649-12650, 12728-12729, 13067-12769...); `CHW::Present` `glBindFramebuffer`/`glBlitFramebuffer` (`glHW.cpp:1322,1369-1377`) | [NÃO-MEDIDO] | `setrt=3.0` (MENU_MS); FBO status `0x8CD5` COMPLETE (log #230) | DX: equivalente `SetRenderTarget`; FBO churn não medido | Possível — setup RT não medido isoladamente |
+| 10 | Flush/sync/present — swapchain | `CHW::Present` `SDL_GL_SwapWindow` (`glHW.cpp:1380`); `SDL_GL_SetSwapInterval` (`glHW.cpp:32-41`); `ps_fps_limit_in_menu=60` (`device.cpp:27,392`) | [NÃO-MEDIDO] | `window_ms≈990-992` vs `total_draw_ms≈84` (DLGMS, log #230 linhas 1947-1948); `dorender_ms≈5-6`, `rest_ms≈0.2-0.3` (PHASEMS, log #230 linha 1956) | DX: `Present` equivalente; swapchain não instrumentada no port | Sim — present/swapchain é candidato ao gap |
+| 11 | Script/Lua — callbacks, OnRender, SendMessage | `CMainMenu::OnFrame` (`MainMenu.cpp:605`); `GSUpdateStatus` GameSpy (`MainMenu.cpp:637`); `ReloadUI` (`MainMenu.cpp:314`) | [NÃO-MEDIDO] | Sem número de Lua por frame no log #230 | DX: mesmo host de script; não sinalizado | Não evidência de custo |
+| 12 | Outro movie/intro/cutscene no menu | 3 OGM carregados no menu: `video_voroni_crop`, `video_water_crop`, `video_window` (log #230 linhas 12735, 12825, e busca `LOAD name=.*\.ogm` → 3 hits na sessão #230) | [MEDIDO] (carregamento) | 3 OGM carregados; `video_window` (336×176) listado mas não confirmado a tocar no menu | DX: mesmo conjunto de OGM; não há evidência de intro tocada pelo gate | Não confirmado — `video_window` precisa ser mapeado se toca no menu |
+
+---
+
+## 3. Overheads de port vs DX (lista)
+
+O que o port GLES impõe e o DirectX/Winlator não, com linha de código:
+
+1. **Upload síncrono CPU→GPU via `glTexSubImage2D`** no hot path de cada frame de vídeo: `glSH_Texture.cpp:177-180`. No DX o dado vai direto para a VRAM via `LockRect`/`UnlockRect` + `UpdateTexture` (`SH_Texture.cpp:99-105`), sem cópia de CPU para buffer intermediário.
+2. **Swap R↔B em CPU pixel a pixel** sob `#if defined(__ANDROID__)`: `glSH_Texture.cpp:153-160`, loop `for (size_t idx = 0; idx < frame.size(); ++idx)` sobre todo o frame (69120 px para 432×160; 239616 px para 576×416). No DX o `DecompressFrame` empacota direto no formato de destino (`SH_Texture.cpp:102` escreve em `R.pBits`); no GLES o ramo CPU do `DecompressFrame` (`xrTheora_Surface.cpp:260-289`) já produz `color_rgba` e depois `apply_theora` faz um segundo swap CPU (`glSH_Texture.cpp:158`).
+3. **`glGetError` flush no hot path**: `glSH_Texture.cpp:173` (`while (glGetError() != GL_NO_ERROR) {}`), `:175` (`err_before`), `:182` (`err_after`). Isso sincroniza o pipeline GL a cada frame de vídeo. No DX não há equivalente (`CHK_DX`/`R_CHK` não fazem `glGetError`).
+4. **Força do caminho CPU YUV→RGB no GLES**: `xrTheora_Surface.cpp:222-224` (`kGlesForceCpuYuv2Rgb` comentado como falso, mas o comentário `// GLES UI shader does NOT convert YUV->RGB, so we must always take the CPU path.` na linha 223 indica intenção de CPU forçado) e `:260` (`if (!bShaderYUV2RGB || kGlesForceCpuYuv2Rgb)` → CPU path ativo). O shader `yuv2rgb` existe (`hud_movie.s:2` e `shaderdump_yuv2rgb.ps_4_0`) mas no GLES não é usado para converter no shader; a conversão é feita em CPU. No DX o shader YUV2RGB roda na GPU.
+5. **Nenhum PBO (Pixel Buffer Object) para Theora no GLES**: `glSH_Texture.cpp:412` comenta "Direct CPU upload path; avoids PBO/BGRA pitfalls on Android GLES"; `pBuffer = 0` na linha 413. O AVI (Windows only) usa PBO (`glSH_Texture.cpp:510-512`) mas Theora não. Um PBO permitiria upload assíncrono; ausente no port.
+6. **Present/swapchain não instrumentada**: `CHW::Present` faz `glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)`, `glViewport`, `glDisable(GL_SCISSOR_TEST)`, `glBlitFramebuffer`, `SDL_GL_SwapWindow` (`glHW.cpp:1369-1380`). Não há medição de custo do `SDL_GL_SwapWindow` nem do `glBlitFramebuffer` no menu. No DX o `Present` é equivalente mas não separado no `MENU_MS`.
+
+Classificação: todos os itens 1-5 são **overheads de port** (candidatos a remoção nativa, não a congelamento). O item 6 é candidato ao gap `window_ms >> total_draw_ms`.
+
+---
+
+## 4. Gap window_ms >> total_draw_ms — hipóteses com evidência
+
+No #230 (sessão a partir da linha 12533), o último bloco [DLGMS] mostra:
+
+- Linha 1947: `[DLGMS] frames=60 window_ms=990.70 total_draw_ms=84.32 windows=1`
+- Linha 1948: `[DLGMS]   #1 name=CUIDialogWndEx sum_ms=84.32 count=60 avg_ms=1.41`
+- Linha 1956: `[PHASEMS] frames=60 elapsed_ms=1005 total_ms=6.35 seqframe_ms=0.79 dorender_ms=5.25 rest_ms=0.31`
+
+Interpretação: `window_ms≈990 ms` (tempo de parede de 60 frames) vs `total_draw_ms=84.32 ms` (soma dos `Draw()` das janelas, ~1.41 ms/frame). Gap ≈ 906 ms em 60 frames ≈ ~15 ms/frame fora dos `Draw()`.
+
+Hipóteses (não cravadas, sem medição isolada):
+
+| Hipótese | Evidência | Onde medir |
+|----------|-----------|------------|
+| H1: Present/swapchain (`SDL_GL_SwapWindow` + `glBlitFramebuffer` + vsync) consome o gap | `CHW::Present` (`glHW.cpp:1306-1408`) executa todo frame; `psDeviceFlags.test(rsVSync)` (`glHW.cpp:32`) pode limitar a 60 fps; `SDL_GL_SwapWindow` não tem cronômetro | Adicionar cronômetro em `CHW::Present` (dry-run) |
+| H2: `RenderBegin`/`RenderEnd` setup de FBO/RT fora dos `Draw()` | `u_setrt` aparece entre blocos de draw (`GL_MENU_DIAG` log #230 linhas 13067-12769); `setrt=3.0` em `MENU_MS` (linha 1953) | Cronômetro em `u_setrt`/`CRender::RenderMenu` |
+| H3: `seqFrame`/update (GameSpy, Lua) fora do render | `PHASEMS` `seqframe_ms=0.79` (linha 1956) é pequeno; `rest_ms=0.31` pequeno; gap não está aqui | Já medido: não explica o gap |
+| H4: `Sleep` por `ps_fps_limit_in_menu=60` (`device.cpp:392`) estica o `window_ms` | `updateDelta = 1000/60 ≈ 16.67 ms`; se `frameTime < updateDelta` há `Sleep` (`device.cpp:394-395`). Isso explica por que `window_ms≈1000` para 60 frames (≈16.6 ms/frame) mesmo com `total_draw_ms` baixo. Não é "custo", é limitador de FPS. | `device.cpp:386-395` |
+
+Conclusão provisória: o gap `window_ms >> total_draw_ms` é provavelmente **H4 (limitador de 60 fps via Sleep) + H1/H2 (present/setup RT não medidos)**, e não custo dos `Draw()`. `total_draw_ms=84.32` já está baixo (~1.4 ms/frame) após o congelamento do Theora. Para animar a 60 fps sem congelar, o alvo é derrubar o custo do Theora (categoria 1-5) para que `total_draw_ms` caia abaixo de ~16 ms/frame e o `Sleep` não domine.
+
+---
+
+## 5. Ordem de ataque proposta (SEM aplicar)
+
+Ordem por impacto estimado, com classificação de certeza. Nada é aplicado neste estágio.
+
+### Passo 1 — Ativar shader YUV2RGB no GLES (remove decode CPU) — [ESTIMADO, alto impacto]
+- Alvo: `xrTheora_Surface.cpp:260` (`if (!bShaderYUV2RGB || kGlesForceCpuYuv2Rgb)`) e `xrTheora_Surface.cpp:222-224` (comentário de CPU forçado). Fazer o GLES usar o shader `yuv2rgb` (já compilado, `shaderdump_yuv2rgb.ps_4_0`, `hud_movie.s:2`) para converter YUV→RGB na GPU, eliminando o loop CPU de `DecompressFrame` (linhas 262-289) e o buffer `frame` de `apply_theora` (`glSH_Texture.cpp:119-120`).
+- Justificativa: o DX não paga esse loop; o log mostra `bShaderYUV2RGB=1` mas o caminho seguido é CPU (`DecompressFrame` ativo, `VIDEODIAG` com `CPU: avgY=...`). Este é o maior ganho candidato a remoção nativa.
+- Risco: requer confirmação de que o sampler/shader no GLES aceita textura YUVA (formato `V,U,Y,A` packado, `glSH_Texture.cpp:144-149`).
+
+### Passo 2 — Substituir upload síncrono `glTexSubImage2D` por PBO assíncrono — [ESTIMADO, alto impacto]
+- Alvo: `glSH_Texture.cpp:177-180` (`glTexSubImage2D` síncrono) + `:412` (comentário de ausência de PBO). Introduzir `glBufferData`/`glMapBufferRange`+`glTexSubImage2D` com PBO (o `pBuffer` já existe na classe, usado só por AVI no Windows, linhas 510-512).
+- Justificativa: remove o bloqueio CPU→GPU por frame de vídeo. O DX faz `UpdateTexture` direto da VRAM.
+- Risco: PBO requer gerenciamento de buffer e sincronização explícita; não medido no port.
+
+### Passo 3 — Remover swap R↔B CPU — [ESTIMADO, médio impacto]
+- Alvo: `glSH_Texture.cpp:153-160` (loop sob `#if defined(__ANDROID__)`).
+- Justificativa: se o shader YUV2RGB ou o formato de upload for ajustado, o swap deixa de ser necessário. É overhead exclusivo de port (`__ANDROID__` only).
+- Risco: depende do formato de textura (RGBA vs BGRA) e do swizzler do shader.
+
+### Passo 4 — Remover `glGetError` flush do hot path — [ESTIMADO, baixo-médio impacto]
+- Alvo: `glSH_Texture.cpp:173,175,182`.
+- Justificativa: `glGetError` síncrono a cada frame de vídeo é desnecessário no caminho quente. Manter somente em builds de debug.
+- Risco: baixo; ganho modesto.
+
+### Passo 5 — Desligar FBO/readback diag (já gated) — [MEDIDO, baixo impacto]
+- Alvo: `glSH_Texture.cpp:227-269` (já gated por `log_this_frame && telemetry.y_ptr`, que é falso após os primeiros frames). Confirmar que não custa nada fora dos frames de log.
+- Justificativa: no #230 já não paga (apenas #1..#5 e múltiplos de 30). Baixo impacto, mas confirma que não é fonte do gap.
+
+### Passo 6 — Investigar present/swapchain e setup RT (o gap) — [NÃO-MEDIDO]
+- Alvo: `CHW::Present` (`glHW.cpp:1306-1408`), `u_setrt` (`GL_MENU_DIAG`), `device.cpp:386-395` (`Sleep` por `ps_fps_limit_in_menu`).
+- Justificativa: após derrubar o Theora, o restante do `Draw()` já está em ~1.4-2.0 ms. O gap `window_ms >> total_draw_ms` precisa ser cravo para saber se há present caro ou se é apenas o limitador de 60 fps.
+- Deixar como fallback: se o Theora nativo não alcançar 60 fps, o congelamento (PATCH 2 v3b) permanece como fallback de estabilidade.
+
+### O que NÃO atacar primeiro (baixa evidência de custo)
+- Fontes/texto (`font_ms=0.01`), geometria (`menu_verts=318`), state changes (`statechg=15.0`, `texbinds=10.0`): já baixos no log #230.
+- Lua/GameSpy: sem número de custo por frame; não sinalizado.
+
+---
+
+## 6. O que NÃO dá pra saber sem medir (dry-run, não aplicada)
+
+1. **Custo por sub-parte do `apply_theora`** (decode vs swap vs `glTexSubImage2D` vs `glGetError`): não separado no código; só agregado (~24 ms). Instrumentação: cronômetro (`std::chrono::steady_clock`) em torno de cada bloco de `glSH_Texture.cpp:111-180`, logado por frame.
+2. **Custo de `SDL_GL_SwapWindow` / `glBlitFramebuffer` em `CHW::Present`**: não medido. Instrumentação: cronômetro em `glHW.cpp:1306-1408` em torno de cada chamada GL/SDL.
+3. **Custo de `u_setrt` / setup de FBO entre draws**: não separado do `Draw()`. Instrumentação: cronômetro em `u_setrt` (arquivo a localizar, chamado por `GL_MENU_DIAG`).
+4. **Confirmação de que `video_window.ogm` toca no menu**: 3 OGM carregados (log #230), mas só 2 têm `apply_theora` ativo no log (#1 e #2); `video_window` (336×176) não tem `VIDEODIAG` upload na sessão #230 lida. Instrumentação: rastrear `video_Play`/`CTexture::video_IsPlaying` para `video_window`.
+5. **Efetividade do shader YUV2RGB no GLES**: `bShaderYUV2RGB=1` no log, mas o caminho seguido é CPU (`xrTheora_Surface.cpp:260`). Não há medição de quanto o shader economizaria; requer ativar e medir.
+6. **Se `ps_fps_limit_in_menu=60` (`device.cpp:27`) + `Sleep` (`device.cpp:394-395`) domina o `window_ms`**: o gap pode ser só o limitador. Instrumentação: desabilitar `Sleep` (apenas medição) e observar `window_ms` vs `total_draw_ms`.
+
+Nenhuma dessas foi aplicada; todas são dry-run propostas.
+
+---
+
+## 7. Anexos
+
+### 7.1 Trechos de código citados
+
+**glSH_Texture.cpp — apply_theora (hot path)**
+```
+89: void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
+...
+91:     CHK_GL(glActiveTexture(GL_TEXTURE0 + dwStage));
+...
+95:     glBindTexture(desc, pSurface);
+...
+100:     if (g_ui_menu_active)
+101:     {
+102:         if (m_theora_menu_frozen)
+103:             return;
+104:         m_theora_menu_frozen = true;
+...
+111:     if (!pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual))
+112:         return;
+...
+119:     static xr_vector<u32> frame;
+120:     frame.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+121:
+122:     int pos = 0;
+123:     pTheora->DecompressFrame(frame.data(), 0, pos);
+...
+143:     GLenum format;
+144:     if (pTheora->IsShaderYUV2RGB())
+145:     {
+146:         format = GL_RGBA;
+...
+153:     #if defined(__ANDROID__)
+154:         // Android GLES: swap R<->B and upload as GL_RGBA
+155:         for (size_t idx = 0; idx < frame.size(); ++idx)
+156:         {
+157:             u32 px = frame[idx];
+158:             px = (px & 0xff00ff00u) | ((px & 0x00ff0000u) >> 16) | ((px & 0x000000ffu) << 16);
+159:             frame[idx] = px;
+160:         }
+...
+173:     while (glGetError() != GL_NO_ERROR) {}
+174:
+175:     const GLenum err_before = glGetError();
+176:
+177:     CHK_GL(glTexSubImage2D(
+178:         desc, 0, 0, 0,
+179:         static_cast<GLsizei>(w), static_cast<GLsizei>(h),
+180:         format, GL_UNSIGNED_BYTE, frame.data()));
+```
+
+**glSH_Texture.cpp — Load (sem PBO para Theora)**
+```
+410:     ClearGLErrors();
+411:
+412:     // Direct CPU upload path; avoids PBO/BGRA pitfalls on Android GLES.
+413:     pBuffer = 0;
+...
+426:         CHK_GL(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ..., 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr));  // GLES
+450:             CHK_GL(glTexSubImage2D(GL_TEXTURE_2D, ..., GL_RGBA, GL_UNSIGNED_BYTE, black.data()));     // GLES black init
+```
+
+**SH_Texture.cpp — DX equivalente (barato)**
+```
+99:         R_CHK(T2D->LockRect(0, &R, &rect, 0));
+100:         R_ASSERT(R.Pitch == int(pTheora->Width(false) * 4));
+101:         int _pos = 0;
+102:         pTheora->DecompressFrame((u32*)R.pBits, _w - rect.right, _pos);
+103:         VERIFY(u32(_pos) == rect.bottom * _w);
+104:         R_CHK(T2D->UnlockRect(0));
+105:         R_CHK(HW.pDevice->UpdateTexture(pTempSurface, pSurface));
+106:     CHK_DX(HW.pDevice->SetTexture(dwStage, pSurface));
+```
+
+**xrTheora_Surface.cpp — CPU YUV→RGB (GLES ativo)**
+```
+260:         if (!bShaderYUV2RGB || kGlesForceCpuYuv2Rgb)
+261:         {
+262:             for (u32 h = 0; h < height; ++h)
+...
+270:             for (u32 w = 0; w < width; ++w)
+...
+284:                     data[pos] = color_rgba(R, G, B, 255);
+```
+**xrTheora_Surface.cpp — detecção de shader**
+```
+163:         bShaderYUV2RGB = GEnv.Render->HWSupportsShaderYUV2RGB();
+...
+223:     // GLES UI shader does NOT convert YUV->RGB, so we must always take the CPU path.
+224:     const bool kGlesForceCpuYuv2Rgb = false;
+```
+
+**hud_movie.s (res/gamedata/shaders/gl/hud_movie.s)**
+```
+2: 	shader:begin	("stub_notransform_t","yuv2rgb")
+```
+
+**device.cpp — Sleep por fps limit in menu**
+```
+27:int ps_fps_limit_in_menu = 60;
+...
+391:     else if (Paused() || g_pGameLevel == nullptr)
+392:         updateDelta = 1000 / ps_fps_limit_in_menu;
+393:
+394:     if (frameTime < updateDelta)
+395:         Sleep(updateDelta - frameTime);
+```
+
+**glHW.cpp — Present**
+```
+1306: void CHW::Present()
+...
+1322:     glBindFramebuffer(GL_READ_FRAMEBUFFER, pFB);
+...
+1369:     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+...
+1374:     glBlitFramebuffer(...);
+1380:     SDL_GL_SwapWindow(m_window);
+```
+
+**MainMenu.cpp — Ativate (gate g_ui_menu_active)**
+```
+204:         g_ui_menu_active = true;
+...
+235:         Device.seqRender.Add(this, 4);
+495: void CMainMenu::OnRender()
+...
+504:     GEnv.Render->RenderMenu();
+```
+
+**UIDialogHolder.cpp — DLGMS (medição de Draw das janelas)**
+```
+230:         Msg("[DLGMS] frames=%u window_ms=%.2f total_draw_ms=%.2f windows=%u",
+...
+238:             Msg("[DLGMS]   #%u name=%s sum_ms=%.2f count=%u avg_ms=%.2f",
+```
+
+**r2_R_render.cpp — MENU_MS**
+```
+227:         Msg("[MENU_MS] frames=%u elapsed_ms=%u ui_ms=%.2f pp_ms=%.2f comp_ms=%.2f total_ms=%.2f menu_draws=%.1f menu_verts=%.1f texbinds=%.1f setrt=%.1f statechg=%.1f",
+```
+
+### 7.2 Métricas de log extraídas (sessão #230, a partir da linha 12533)
+
+**Carregamento dos 3 OGM (log #230):**
+- Linha 12735: `LOAD name=...\video_voroni_crop.ogm frame=432x160`
+- Linha 12825: `LOAD name=...\video_water_crop.ogm frame=576x416`
+- (busca `LOAD name=.*\.ogm` → 3 hits; terceiro = `video_window.ogm frame=336x176`)
+
+**Detecção de superfície/theora (log #230):**
+- Linha 12736: `* GL: Theora video texture enabled: ...\video_voroni_crop.ogm`
+- Linha 12737: `TheoraSurface: bShaderYUV2RGB=1, kGlesForceCpuYuv2Rgb=0, __ANDROID__=1, XR_PLATFORM_GLES=1, XR_PLATFORM_ANDROID=1`
+- Linha 12818: `* GL: Theora first frame uploaded: 432x160 px=ff66827f`
+
+**VIDEODIAG uploads (log #230) — todos com glErr 0x0:**
+- Linha 12809: `Theora upload #1: tm_play=2, d_frame=0, granulepos=8, glErr_before=0x0, glErr_after=0x0`
+- Linha 12845: `Theora upload #2: tm_play=2, d_frame=0, granulepos=8, ...`
+- Linhas 12997-13000 (aprox): uploads #3..#5 (frame 4,5)
+- Uploads continuam #30 (linha ~12997), #60, #90, #120, #150, #180, #210, #240, #270, #300, #330, #360, #390 (conforme extração anterior do log completo)
+
+**Primeiro frame de cada vídeo (decode ativo):**
+- Linha 12808: `apply_theora pre_upload w=432 h=160 n=69120` (voroni)
+- Linha ~12944: `apply_theora pre_upload w=576 h=416 n=239616` (water)
+
+**MENU_MS / UI_MS / DLGMS — após congelamento (PATCH 2 v3b, log #230):**
+- Linha 13080 (frame=2, antes do congelamento total): `MENU_MS ... ui_ms=1025.99 pp_ms=11.78 comp_ms=2.09 total_ms=1039.86` (primeiros frames, Theora ativo)
+- Linha 1953 (frame=602, depois congelamento): `MENU_MS ... ui_ms=1.70 pp_ms=0.33 comp_ms=0.19 total_ms=2.21 menu_draws=15.0 menu_verts=318.0 texbinds=10.0 setrt=3.0 statechg=15.0`
+- Linha 14485: `MENU_MS ... ui_ms=1.54 pp_ms=0.31 comp_ms=0.16 total_ms=2.02 ... texbinds=10.0 setrt=3.0 statechg=15.0`
+- Linha 13066: `UI_MS ... dialogs_ms=1025.73 font_ms=0.02 ...` (antes)
+- Linha 14484: `UI_MS ... dialogs_ms=1.44 font_ms=0.01 ...` (depois)
+
+**DLGMS — gap (log #230):**
+- Linha 1947: `[DLGMS] frames=60 window_ms=990.70 total_draw_ms=84.32 windows=1`
+- Linha 1948: `[DLGMS]   #1 name=CUIDialogWndEx sum_ms=84.32 count=60 avg_ms=1.41`
+- Linha 1956: `[PHASEMS] frames=60 elapsed_ms=1005 total_ms=6.35 seqframe_ms=0.79 dorender_ms=5.25 rest_ms=0.31`
+
+**FPS (log #230):**
+- Linha 1951: `[FPSMETER] frame=1142 avg_fps=59.70 window_ms=1005 frames_in_window=60 ema_fps=59.09`
+
+**Outras sessões (para contraste, não parte da medição principal #230):**
+- Build #228 (commit 459313384, linha 5): sem congelamento; `MENU_MS ui_ms≈1022`, `FPSMETER avg_fps=0.38` (linha 515).
+- Build #229 (commit 9f24f600, linha 6929): sessão intermediária.
+
+---
+
+**Fim do relatório.** Nenhuma alteração foi feita ao source, nenhum build/commit/push realizado. Validação de compilação cabe ao GitHub Actions.
+
+
+## Bloco MATRIZ-REAL-CAMINHOS-OPTIMIZACAO-MENU (20261229_214154)
+
+- Foco: menu 60 fps. Matriz real de caminhos de otimizacao do menu, corrigida com dado do probe dlgfix2_menu_paths_probe.txt. Nenhum source alterado, nenhum build, nenhum commit/push/merge.
+- CORRECOES FRIAS DO OPENCODE (com dado):
+  1. YUV2RGB esta ATIVO no GLES (bShaderYUV2RGB=1, kGlesForceCpuYuv2Rgb=0). O CPU path esta DESATIVADO. O Opencode errou ao classificar como "inativo -> decode CPU".
+  2. Swap R<->B CPU nao roda (IsShaderYUV2RGB()=true -> format=GL_RGBA, sem swap). O Opencode errou ao listar como custo ativo.
+  3. video_window.ogm TOCA no menu (LOAD + apply_theora pre_upload w=336 h=176). Os 3 OGM tem apply_theora. O Opencode errou ao dizer que so 2.
+  4. O gap window_ms>>total_draw_ms e o LIMITADOR Sleep(ps_fps_limit_in_menu=60), nao present. FPSMETER confirma ~59 fps com PATCH 2 v3b. O Opencode estava parcialmente certo (H4 domina), mas nao cravou que o menu ja esta em 60 fps.
+- MATRIZ REAL (12 caminhos, com estado/custo/otimizacao/instrumentacao):
+  | # | Caminho | Estado real | Custo | Otimizacao | Exige instrumentacao? |
+  |---|---------|-------------|-------|------------|----------------------|
+  | 1 | Theora Update (decode Theora puro) | Ativo, leve | Baixo, nao medido sep. | Nenhum (ja e leve) | Sim, para cravar |
+  | 2 | Theora glTexSubImage2D sincrono | Ativo, upload sem swap | ALTO candidato, nao medido sep. | PBO assincrono | Sim, para cravar |
+  | 3 | Theora glGetError flush hot path | Ativo | Baixo-medio candidato | Remover/gate do hot path | Nao (claramente desnecessario) |
+  | 4 | Theora swap R<->B CPU | DESATIVADO (bShaderYUV2RGB=1) | Zero | Nenhum | Nao |
+  | 5 | Theora decode YUV->RGB CPU | DESATIVADO (bShaderYUV2RGB=1) | Zero | Nenhum | Nao |
+  | 6 | Present glBlitFramebuffer + SDL_GL_SwapWindow | Ativo, vsync ON | Baixo (FPSMETER ~59 fps) | Nenhum (nao e gargalo) | Sim, para cravar |
+  | 7 | Limitador Sleep(ps_fps_limit_in_menu=60) | Ativo, domina o gap | Zero (e o limitador) | Nenhum (funciona como esperado) | Nao |
+  | 8 | Fontes/texto | Ativo, font_ms=0.01 | Baixo | Nenhum | Nao |
+  | 9 | Geometria/vertices | Ativo, menu_verts=318 | Baixo | Nenhum | Nao |
+  | 10 | State changes | Ativo, statechg=15, texbinds=10 | Baixo | Nenhum | Nao |
+  | 11 | Lua/GameSpy | Ativo, sem numero | Incerto | Nenhum (sem evidencia) | Sim, se suspeito |
+  | 12 | Outro movie/intro | Nao confirmado | Incerto | Verificar | Sim |
+- CONCLUSAO FRIA: o unico caminho de otimizacao real do Theora animado e separar Update vs glTexSubImage2D vs glGetError (itens 1-2-3). Os itens 4-5 ja estao desativados. O menu ja esta em ~59 fps com PATCH 2 v3b (item 7 e o limitador, nao gargalo). Os outros caminhos (8-12) sao baixos ou incertos.
+- PROXIMO PASSO (proposto, nao aplicado): instrumentacao dry-run do apply_theora para separar custo em Update vs glTexSubImage2D vs glGetError. Com diff mostrado antes de aplicar. Isso decide a ordem de ataque com dado, nao estimativa. Alternativa: remover glGetError do hot path sem instrumentacao (claramente desnecessario), mas ganho incerto.
+- Nenhum source alterado, nenhum commit/push/build/merge. So append ao MASTER_PLAN.md local.
+
+## Bloco THEORAPROBE-DRYRUN-INSTRUMENTACAO-APPLY_THEORA (20261229_224223)
+
+- Foco: menu 60 fps. Escolha A: instrumentar apply_theora para separar custo em 6 blocos (upd/alloc/dec/glerr_pre/up/glerr_post), com dado, nao estimativa. Dry-run salvo em dlgfix2_theoraprobe.diff. Nenhum fonte editado.
+- O que mede: Update(decode stream), resize(alloc buffer), DecompressFrame(empacota YUVA; com bShaderYUV2RGB=1 NAO converte RGB em CPU), glGetError pre(upload), glTexSubImage2D(upload sincrono), glGetError post. Swap R<->B NAO medido (probe confirmou bShaderYUV2RGB=1 => else nao roda => zero, ja e dado).
+- Mecanismo unfreeze: flag OFF por padrao => sem flag, build IDÊNTICO ao #230 (menu congelado, 59 fps). ON via cmdline -theora_probe_unfreeze OU arquivo /sdcard/XRay/theora_probe_unfreeze.flag (touch via Termux). Com ON, o menu ANIMA e o fps CAI no teste (intencional: medimos custo real animado). Build de probe é DIAGNOSTICO, nao final.
+- Coerencias validadas: includes(chrono<stdio_helper) < helper_def+uso < gate_off_default < ordem_6_blocos < log_presente_pos_glerr_post < log_acessa_todos_6+total.
+- Riscos de compilacao (detectaveis so no build, análogo ao ENGINE_API): std::chrono (C++11+, projeto C++17 => baixo); <cstdio>/FILE/fopen (stddef via stdafx => baixo); pcstr no anonymous namespace (includes topo => baixo); strstr/Core.Params no static init do gate (ja usado p/ video_diag => baixo); fopen em /sdcard/XRay (app ja escreve log la => baixo, scoped storage ok); w,h u32 com %u (ok); escopo dos _tp_ms_* no log (todos nivel funcao => ok).
+- Proximo: autorizacao ('aplica') => apply local (backup .bak) + diff SHA match + commit na diag + push => build Android => rodar COM flag (cmdline ou touch) => coletor agrega [THEORAPROBE] por ctx/tex => decide otimizacao nativa: se up domina => PBO assincrono; se glerr domina => remover do hot path; se upd/dec dominam => revisar caminho decode; se alloc domina => buffer reutilizado. Sem flag, o build final mantem congelamento (fallback) OU parte p/ correcao nativa que anima em 60.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco.
+
+## Bloco THEORAPROBE-APPLIED (20261229_224930)
+
+- Foco: menu 60 fps. THEORAPROBE APLICADO na branch diag (commit e825c4ce2).
+- Mudanca: instrumenta apply_theora com 6 cronometros (upd/alloc/dec/glerr_pre/up/glerr_post) + log [THEORAPROBE] por frame (primeiros 5 + a cada 30). Gate unfreeze OFF por padrao: sem flag, build IDENTICO ao #230 (menu congelado, 59 fps). ON via cmdline -theora_probe_unfreeze OU arquivo /sdcard/XRay/theora_probe_unfreeze.flag.
+- Validacao antes do commit: 6 anchors unicos revalidados; 6 coerencias OK; diff aplicado == dlgfix2_theoraprobe.diff byte-a-byte + SHA256 match (a60708f0786faf15); staged == exatamente glSH_Texture.cpp.
+- Backup: glSH_Texture.cpp.bak_theoraprobe_20261229_224930.
+- Riscos residuais (so build/runtime revela): (1) pcstr no anonymous namespace (risco compilacao; fallback: incluir header de pcstr); (2) fopen /sdcard/XRay/ com scoped storage (risco runtime; fallback seguro: se falhar, gate ON = #230).
+- Proximo: disparar Android na branch diag pelo browser (Actions -> Android -> Run workflow -> diag/dlgms-menu60-20261228_124931), como no #230. Apos build verde: rodar app COM flag (cmdline ou touch), navegar menu animado ~10s, fechar, coletar [THEORAPROBE] por ctx/tex => decide otimizacao nativa (up domina => PBO; glerr domina => remover hot path; upd/dec dominam => revisar decode; alloc domina => buffer reutilizado).
+
+## Bloco PCSTR-CHECK-ANTES-DO-BUILD (20261229_225248)
+
+- Foco: menu 60 fps. THEORAPROBE committado (e825c4ce2), SHA match OK. Antes de buildar, mediu-se o unico risco de compilacao restante: pcstr no helper tp_path_exists (anonymous namespace).
+- INTEGRIDADE: dry-run difflib plus=51 minus=5 vs git diff --stat 49/3 = diferenca de ferramenta de contagem, NAO de conteudo. SHA a60708f0... match prova conteudo identico ao revisado.
+- DECISAO: RAMO=SEGURO_VIA_STDAFX. pcstr chega via stdafx/PCH no topo (padrao XRay). Build seguro. Dispara Android direto.
+- Relatorio: dlgfix2_pcstr_check.txt
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco PCSTR-DEF-PROBE-FECHA-LACUNA (20261230_080230)
+
+- Foco: menu 60 fps. THEORAPROBE committado (e825c4ce2), SHA match. Probe anterior de pcstr deu SEGURO_VIA_STDAFX por INFERENCIA (stdafx no topo), sem confirmar definicao. Lacuna: orig_pcstr_count=0 e grep def em src/xrCore *.h = VAZIO.
+- Este probe fecha com PROVA: localiza definicao de pcstr em todo repo (typedef/using/#define, *.h/*.hpp), cruza stdafx.h + includes do topo (1 nivel) + TUs irmaos do mesmo modulo que usam pcstr e compilam.
+- RAMO/ACAO: ver secao 5 acima e relatorio dlgfix2_pcstr_def_probe.txt.
+- Decisao pendente: se SEGURO_COM_PROVA -> dispara Android direto. Se PROVAVEL_SEGURO_TRANSITIVO -> voce escolhe A (build, risco baixo) ou B (troca preventiva pcstr->const char*, 1 commit cosmético, risco 0). Se RISCO_DEFINICAO_NAO_ACHADA -> troca preventiva obrigatoria (dry-run mini-patch).
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco CORE-STRSTR-PROBE-ANTES-DO-BUILD-231 (20261230_080607)
+
+- Foco: menu 60 fps. THEORAPROBE committado (e825c4ce2), SHA match. pcstr provado por irmaos; corregir nota: definicao real e src/xrCore/xr_types.h:23 using pcstr = const char*; o script anterior pegou typedef errado.
+- Micro-gate antes do build #231: provar strstr e Core.Params usados no mesmo modulo ou no padrao strstr(Core.Params...).
+- RAMO/ACAO: ver secao 6 acima e relatorio dlgfix2_core_strstr_probe.txt.
+- Se SEGURO_* -> dispara Android direto. Se PROVAVEL/RISCO -> mini-patch preventivo remove strstr/Core.Params e mantem apenas file flag /sdcard/XRay/theora_probe_unfreeze.flag.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco THEORAPROBE-COLLECT-231 (20261230_114131)
+
+- Foco: menu 60 fps. Build #231 (commit e825c4ce2) verde, APK instalado, flag /sdcard/XRay/theora_probe_unfreeze.flag ativado, menu animado ~10s.
+- Coletor [THEORAPROBE] isolou sessao #231 (fronteira por cabecalho commit e825c4ce2) e agregou o custo ANIMADO por bloco (upd/alloc/dec/glerr_pre/up/glerr_post).
+- Veredito do coletor (ver abaixo): flag status, tot_mean vs 16.67, bloco dominante global e por textura, correcao nativa sugerida SEM aplicar.
+
+=== SESSAO #231 THEORAPROBE ===
+last_commit_no_log=e825c4ce2  rows_total=113  ctx_menu=113  ctx_other=0
+
+=== FLAG STATUS ===
+>>> FLAG_ON: ctx_menu=113 (>=10). Temos o custo ANIMADO real do Theora no menu.
+
+=== AGREGADO ctx=menu (custo animado) ===
+  upd        mean=14.500 med=15.150 p95=24.162 mn=0.826 mx=29.910 n=113  (74.5% do tot)
+  alloc      mean=2.446 med=2.733 p95=4.004 mn=0.001 mx=7.718 n=113  (12.6% do tot)
+  dec        mean=2.034 med=2.046 p95=2.881 mn=0.634 mx=4.339 n=113  (10.4% do tot)
+  glerr_pre  mean=0.008 med=0.007 p95=0.014 mn=0.003 mx=0.017 n=113  (0.0% do tot)
+  up         mean=0.478 med=0.473 p95=0.876 mn=0.111 mx=1.101 n=113  (2.5% do tot)
+  glerr_post mean=0.002 med=0.002 p95=0.004 mn=0.001 mx=0.007 n=113  (0.0% do tot)
+  TOT        mean=19.468 med=20.522 p95=30.295 mn=1.971 mx=36.942 n=113
+
+=== AGREGADO ctx=other (Theora fora do menu, ex.: intro) ===
+  (sem linhas ctx=other)
+
+=== POR TEXTURA ctx=menu ===
+  ui\video_voroni_crop (432x160) n=3 tot_mean=9.159 dominante=upd
+      upd        mean=3.596 (39.3%)
+      alloc      mean=2.758 (30.1%)
+      dec        mean=2.509 (27.4%)
+      glerr_pre  mean=0.006 (0.1%)
+      up         mean=0.289 (3.2%)
+      glerr_post mean=0.001 (0.0%)
+  ui\video_water_crop (576x416) n=87 tot_mean=23.778 dominante=upd
+      upd        mean=17.839 (75.0%)
+      alloc      mean=3.081 (13.0%)
+      dec        mean=2.279 (9.6%)
+      glerr_pre  mean=0.008 (0.0%)
+      up         mean=0.569 (2.4%)
+      glerr_post mean=0.003 (0.0%)
+  ui\video_window (336x176) n=23 tot_mean=4.509 dominante=upd
+      upd        mean=3.293 (73.0%)
+      alloc      mean=0.001 (0.0%)
+      dec        mean=1.045 (23.2%)
+      glerr_pre  mean=0.006 (0.1%)
+      up         mean=0.162 (3.6%)
+      glerr_post mean=0.001 (0.0%)
+
+=== VEREDITO (custo animado ctx=menu) ===
+tot_mean=19.468 ms  vs teto_60fps=16.67  vs baseline_agregado_congelado~24
+bloco_dominante_global=upd mean=14.500 (74.5% do tot)
+
+>>> NAO_CABE_EM_60_ANIMADO: tot_mean=19.468 > 16.67 (excede 2.798 ms/frame).
+>>> Precisa reduzir o dominante (upd, 14.500 ms) em pelo menos 2.798 ms pra caber.
+
+=== CORRECAO NATIVA SUGERIDA (pelo dominante, SEM aplicar) ===
+pTheora->Update (extracao/decode do stream) domina -> SURPRESA: o decode NAO deveria ser caro (Winlator anima em 100). Investigar o caminho de Update no GLES vs DX; possivel stall de IO/seek no .ogm.
+
+=== DOMINANTE POR TEXTURA ===
+  ui\video_voroni_crop -> upd (mean=3.596, 39.3% do tot dela=9.159)
+  ui\video_water_crop -> upd (mean=17.839, 75.0% do tot dela=23.778)
+  ui\video_window -> upd (mean=3.293, 73.0% do tot dela=4.509)
+
+=== PROXIMO PASSO (proposto, nao aplicado) ===
+>>> Dominante = upd (decode/empacotamento). Proximo: probe adicional separando Update interno (IO vs decode) antes de otimizar; nao cravar PBO se o vilao e decode.
+>>> Em todos os casos: o congelamento (PATCH 2 v3b) permanece como FALLBACK se a correcao nativa nao alcancar 60 animado.
+
+- Relatorio: dlgfix2_theoraprobe_collect.txt
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco UPDATE-INNER-PROBE-HIPOTESE-IO (20261230_115413)
+
+- Foco: menu 60 fps. Coletor THEORAPROBE (#231) provou: vilao = pTheora->Update (74.5%, mean=14.5 ms), NAO upload (2.5%), NAO glGetError (~0%). PBO refutado como solucao.
+- Correlacao com resolucao: water_crop (239k px) upd=17.8 ms; voroni (69k px) upd=3.6 ms; window (59k px) upd=3.3 ms. ~Linear com pixels. NAO e comportamento de decode Theora puro (depende de complexidade, nao resolucao bruta).
+- Hipotese forte: Update faz I/O (Seek/Read/GetPacket) no .ogm por frame, via storage Android lento (FUSE/sdcardfs em /storage/emulated/0/). DX/Winlator le uma vez e mantem em memoria. Isso explicaria 14.5 ms e a correlacao.
+- Probe read-only leu o corpo de Update, DecompressFrame e Stream para confirmar/refutar. Resultado: ver secao 5 acima e relatorio dlgfix2_update_inner_probe.txt.
+- Se HIPOTESE_CONFIRMADA_PARCIAL (I/O dentro de Update): proximo = instrumentar Update interno (Seek vs Read vs Decode) para cravar qual sub-parte domina; depois otimizar I/O (cache em memoria, leitura sequencial, ou mmap).
+- Se Update NAO faz I/O direto: proximo = ler corpo completo e chamados para achar o que escala com resolucao (possivel: lock interno, alloc, ou decode com overhead de plataforma).
+- Congelamento (PATCH 2 v3b) permanece como FALLBACK. Correcao nativa = eliminar o overhead de I/O ou decode no Update, nao PBO.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco DECODE-INNER-PROBE-CORRECAO-PREMATURO (20261230_115946)
+
+- Foco: menu 60 fps. CORRECAO DE VEREDITO PREMATURO: o probe UPDATE-INNER rotulou 'Update nao faz I/O direto' por procurar I/O no WRAPPER CTheoraSurface::Update (linhas 54-96). Mas Update DELEGA para m_rgb->Decode(tm_play) (linha 90). O I/O/decode esta em CTheoraStream::Decode (xrTheora_Stream.cpp), outro arquivo NAO lido. Hipotese de I/O por frame NAO refutada; relocada para Decode. Vilao de 14.5 ms = a call Decode na linha 90.
+- Este probe le o corpo de Decode/ReadData/Load + membros do header e conta tokens decisorios (io/seek_reset/theora_decode/ogg_demux/alloc).
+- Tres mecanimos possiveis dentro de Decode (correcoes diferentes): (1) I/O por call (ReadData/Load fazem fread/FS.r_read no .ogm por Decode) => overhead de port, cache/mmap; (2) seek+re-decode desde keyframe (Decode faz Reset/Seek/granule) => decodificacao sequencial; (3) decode real sequencial (so theora_decode, sem I/O/seek inline) => 17.8 ms p/ 1 frame 576x416 e anormal, overhead de plataforma no decoder.
+- Veredito por token: ver secao 6 acima e relatorio dlgfix2_decode_inner_probe.txt.
+- Congelamento (PATCH 2 v3b) permanece FALLBACK. Correcao nativa = eliminar o mecanismo cravado, NAO PBO (upload=2.5%, refutado pelo coletor #231).
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco DEPS-FLAGS-PROBE-LOCAL (20261230_130224)
+
+- Foco: menu 60 fps. CORRECOES ASSUMIDAS: (1) coef 0,019 ms/MB era prova circular (retirado como lei); (2) throttle (A) RETIRADO como solucao real (Theora preditivo, lanco Decode avanca todos os frames -> medio igual, so pico); (3) CPU era Snapdragon 710 / Kryo 385 (nao Cortex-A73); Winlator rapido = nosso build handicappado, nao 'DX mais barato no decode'.
+- Dado coletor #231 amarra a hipotese lider do 2o agente: vilao = libtheora lento (upd 74,5%), upload 2,5%, glGetError ~0%. 19 us/MB suspeito p/ libtheora otimizado. Suspeitas em ordem: deps sem -O2 (config ReleaseMasterGold nao propagado a subprojetos FetchContent), nucleo LITTLE, tempo alem do codec.
+- Prioridade adotada (usuario): 1) verificar flags + dividir tempo; 2) corrigir flags; 3) thread (B) se ainda pesar; 4) congelado (D) fallback. Pre-decode (C) depriorizado. CAP: depois de flags, PARA o menu e volta p/ iluminacao dinamica em interiores (bloqueador real).
+- Este bloco: probe LOCAL read-only das flags de build (custo zero, sem checkout, sem editar). Heuristico; prova final = ler linhas impressas ou compile_commands do CI (item 1 do prompt do agente). Comparou build-files diag vs android-port-glrender read-only (build_differ=differ).
+- Risco no prompt do agente sinalizado: branch android-port-glrender vs nossa diag (e825c4ce2) -> usar clone/worktree ou git show (nao checkout na mesma copia); item (3) e edicao de source -> deve seguir dry-run->apply->SHA->build, nao 'um commit' solto.
+- Relatorio: dlgfix2_deps_flags_probe.txt. Nenhum source alterado, nenhum checkout/build/commit/push/merge.
+
+## Bloco DEPS-FLAGS-DEFINITION-PROBE (20261230_132248)
+
+- Foco: menu 60 fps. RESPOSTA A PERGUNTA DO USUARIO: nativo NAO ganha do emulado por definicao; ganha se bem compilado. Dado atual (19 us/MB suspeito, decode 74,5%) = nosso nativo HANDICAPPADO, nao 'nativo inerentemente pior'. Meta = liberar potencial e re-medir, nao vencer Winlator por ego.
+- CORRECOES DAS FALHAS DO PROBE ANTERIOR: (1) ndebug=0 era FALSO (NDEBUG via generator expression XRay.Build.cmake:18); (2) toolchain_o2=0 era FALSO NEGATIVO (Dependencies.cmake nao e toolchain; NDK toolchain externo nao lido); (3) build_differ incompleto (so xr_3da comparado).
+- PISTA DECISIVA NAO SEGUIDA ANTES: CMAKE_*_FLAGS_RELEASEMASTERGOLD era REFERENCIADA (message) mas sua DEFINICAO com -O nao foi lida. IPO=ON (:32) nao salva se compile-time for -O0 (LTO -O0 quase nao otimiza).
+- Este bloco le a DEFINICAO: dumps XRay.Build.cmake (1-100), XRay.Compiler.GNULike.cmake (1-220), XRay.Configurations.cmake (1-160); procura set/string FLAGS_RELEASEMASTERGOLD com -O em todo cmake/; le invocacao do cmake no workflow (build-type single, toolchain file, flags extras); compara via git show (sem checkout) Dependencies/Build/GNULike/Configurations entre diag e android-port-glrender.
+- Veredito por tree: se def_rm_gold_with_o=1 => HIPOTESE 1 REFUTADA (deps otimizadas) => migra p/ nucleo/tempo => dry-run split interno Decode. Se =0 e global_o2=0 e workflow sem flags extras => HIPOTESE 1 CONFIRMADA no tree (deps -O0) => correcao 1 linha CMake (-O2/-O3 + march/neon p/ RELEASEMASTERGOLD ou forcar global) => re-medir. Ambiguo => CI compile_commands.
+- Cap mantido: depois de flags (+corrigir se for o caso) e re-medir, PARA o menu e volta p/ iluminacao dinamica em interiores (bloqueador real de jogabilidade).
+- Risco branch: se decisive_differ=differ, a leitura atual pode nao valer p/ android-port-glrender; confirmar na ref dele via git show antes de editar CMake.
+- Relatorio: dlgfix2_deps_flags_definition_probe.txt. Nenhum source alterado, nenhum checkout/build/commit/push/merge.
+
+## Bloco THEORA-TARGET-PROBE-SMOKING-GUN-MENU (20261230_133247)
+
+- Foco: menu 60 fps. Probe de definicao (turno anterior) deu FORTE INDICIO de -O0 mas NAO prova, por 2 lacunas: (L1) target theora custom em Dependencies.cmake 121+ nao lido (theora v1.1.1 nao tem CMakeLists; e compilado via target custom); (L2) subprojetos com CMakeLists proprio (SDL2/OpenAL/Vorbis) podem setar -O por-target.
+- INSIGHT ESTREITO: o vilao de 19us/MB e libtheora especificamente (theora_decode_packetin no hot path de Decode). ogg=demux barato; vorbis/openal=audio (nao roda no menu); sdl=input/window. NAO sao o gargalo. Por isso fechar o target theora resolve o menu sem CI.
+- CORRECAO UTIL: Build.cmake:4 ja tem CMAKE_EXPORT_COMPILE_COMMANDS ON => todo build do CI ja gera build-android/compile_commands.json no configure. Item(1) do prompt do agente e so IMPRIMIR flags por arquivo desse JSON, nao gerar. Ground-truth barata.
+- Este bloco: probe read-only do corpo do target theora (Dependencies.cmake 121+), procurando add_library/target_compile_options/-O/march/flto/IPO. Se theora herda build-type vazio (sem target_compile_options) => SMOKING GUN do menu (libtheora -O0). Se seta -O => hipotese 1 refutada pro codec => migra p/ nucleo/tempo.
+- Veredito por tree: ver secao 5 acima e relatorio dlgfix2_theora_target_probe.txt.
+- Cap mantido: depois de flags (+corrigir se for o caso) e re-medir [THEORAPROBE], PARA o menu e volta p/ iluminacao dinamica em interiores (bloqueador real de jogabilidade).
+- Relatorio: dlgfix2_theora_target_probe.txt. Nenhum source alterado, nenhum checkout/build/commit/push/merge.
+
+## Bloco CMAKE-O2-DRYRUN-CONTORNA-ELO7 (20261230_135058)
+
+- Foco: menu 60 fps. Smoking gun do menu (libtheora -O0) tem UM elo nao-lido: (7) toolchain NDK nao popula flags p/ nome custom. E comportamento conhecido do NDK (baixa probabilidade de quebrar), mas nao li o arquivo (fora do repo).
+- PATCH PROPOSTO (dry-run em dlgfix2_cmake_o2_releasegold.diff): set(CMAKE_C_FLAGS_RELEASEMASTERGOLD "-O2") + CXX, no XRay.Compiler.GNULike.cmake, apos o bloco Debug -Og e ANTES do include(android/Dependencies). Isso IMPOE -O2 por-config, CONTORNANDO o elo 7: se o toolchain deixou vazio, o set preenche; se injetou algo, o set sobrescreve p/ -O2. Em ambos os casos libtheora compila -O2. NAO ha cenario em que o patch prejudique.
+- Por isso NAO precisamos de job so de compile_commands (opcao B) antes de editar: o patch torna a confirmacao previa redundante, e o re-measure [THEORAPROBE] no build de correcao da o ground-truth de graca (se upd cair => hipotese 1 certa; se nao cair => refutada com dado, migra p/ nucleo/tempo). 1 ciclo confirma OU corrige.
+- -O2 vs -O3: default -O2 (seguro, padrao release; libtheora C puro). -O3 e variante de 1 token se quiser arriscar mais vetorizacao (geralmente ok p/ C puro, mas -O2 ja deve trazer a ordem de grandeza que falta).
+- Proximo: autorizacao ('aplica') => backup .bak + apply + SHA match + commit diag + push => build Android => rodar COM flag (touch /sdcard/XRay/theora_probe_unfreeze.flag) => coletor [THEORAPROBE] => se upd cair p/ ~2-4 ms, menu anima em 60 sem congelar (congelado D vira so fallback); se nao cair, refuta hipotese 1 e migra p/ dry-run do split interno de Decode (sched_getcpu + ReadData/ogg_packetout/theora_packetin/theora_YUVout).
+- Cap mantido: depois de flags + re-medir, PARA o menu e volta p/ iluminacao dinamica em interiores (bloqueador real de jogabilidade).
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (dry-run).
+
+## Bloco CMAKE-O2-DRYRUN-V2-ASCII-FIX (20261230_135752)
+
+- Foco: menu 60 fps. CORRECAO DE ENCODING: o dry-run v1 inseriu 独立 (caractere chines) no comentario do CMake. Artefato de IME meu. Bloqueia apply (nao pode ir lixo no codigo-fonte). V2 corrige para "independente" (ASCII puro) e adiciona coerencia is_ascii no bloco inserido.
+- CORRECAO DE AWK: o veredito do v1 quebrou com unterminated string (aspas simples dentro de string dupla no print). Consertado no v2.
+- Terceiro typo meu nesta esteira (walrus v3b, coerc_ v1, 独立+awk v2). Assumido.
+- Patch inalterado em essencia: set(CMAKE_C_FLAGS_RELEASEMASTERGOLD "-O2") + CXX, no GNULike, apos bloco Debug -Og e ANTES do include(android/Dependencies). Contorna elo 7 (toolchain NDK). NAO ha cenario em que prejudique.
+- Instrucao do usuario aceita: tarefas pesadas (split interno de Decode, ler toolchain NDK fora do repo, compile_commands no CI) vao pro Opencode. Patch de CMake e leve (1 arquivo, 10 linhas) => fica aqui.
+- Proximo: se sair TUDO_OK (6 coerencias, incluindo ascii) + diff ASCII puro, responda APLICA.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (dry-run).
+
+## Bloco CMAKE-O2-APPLIED (20261230_150410)
+
+- Foco: menu 60 fps. CMAKE-O2 APLICADO na branch diag (commit 5afae9858).
+- Mudanca: force -O2 para CMAKE_C_FLAGS_RELEASEMASTERGOLD e CMAKE_CXX_FLAGS_RELEASEMASTERGOLD em cmake/XRay.Compiler.GNULike.cmake, apos bloco Debug -Og e antes de include(android/Dependencies).
+- Objetivo: evitar que deps FetchContent, especialmente libtheora, caiam em -O0 por build-type custom nao reconhecido pelo toolchain NDK.
+- Validacao antes do commit: ancora unica; 6 coerencias OK incluindo ASCII puro; diff aplicado == dlgfix2_cmake_o2_releasegold_v2.diff byte-a-byte + SHA256 match; staged == exatamente cmake/XRay.Compiler.GNULike.cmake.
+- Backup: cmake/XRay.Compiler.GNULike.cmake.bak_cmake_o2_20261230_150410.
+- Proximo: disparar Android na branch diag pelo browser (Actions -> Android -> Run workflow -> diag/dlgms-menu60-20261228_124931). Apos build verde: rodar app COM flag (touch /sdcard/XRay/theora_probe_unfreeze.flag), navegar menu animado ~10s, fechar, coletar [THEORAPROBE].
+- Decisao por dado: se upd cair para ~2-4 ms, hipotese flags confirmada e menu pode animar em 60 sem congelar. Se nao cair, hipotese flags refutada e proximo passo pesado vai para Opencode: split interno de Decode + sched_getcpu + possivel compile_commands.
+- Cap mantido: depois de flags + re-medir, PARA o menu e volta para iluminacao dinamica em interiores.
+
+## Bloco THEORAPROBE-COLLECT-232-COMPARE (20261230_163723)
+
+- Foco: menu 60 fps. Build #232 (commit 5afae9858) com CMAKE-O2 aplicado.
+- Coletor comparou sessao nova (5afae9858) contra sessao antiga (e825c4ce2), agregando [THEORAPROBE] ctx=menu.
+- Decisao por dado: reducao de upd define se flags era gargalo, parcial, ou refutado.
+
+=== SESSOES ===
+old_commit=e825c4ce2 old_rows=113 old_menu=113
+new_commit=5afae9858 new_rows=109 new_menu=109 new_other=0
+
+=== FLAG STATUS ===
+>>> FLAG_ON: new_ctx_menu=109 (>=10). Temos custo ANIMADO do build #232.
+
+=== AGREGADO NOVO ctx=menu (#232, CMAKE-O2) ===
+  upd        mean=3.383 med=1.880 p95=9.970 mn=0.206 mx=12.811 n=109  (73.4% do tot)
+  alloc      mean=0.055 med=0.002 p95=0.129 mn=0.000 mx=0.647 n=109  (1.2% do tot)
+  dec        mean=0.763 med=0.532 p95=1.621 mn=0.208 mx=3.268 n=109  (16.6% do tot)
+  glerr_pre  mean=0.008 med=0.007 p95=0.016 mn=0.003 mx=0.021 n=109  (0.2% do tot)
+  up         mean=0.399 med=0.257 p95=0.756 mn=0.116 mx=3.411 n=109  (8.7% do tot)
+  glerr_post mean=0.002 med=0.002 p95=0.005 mn=0.000 mx=0.006 n=109  (0.0% do tot)
+  TOT        mean=4.611 med=3.156 p95=12.262 mn=0.534 mx=15.458 n=109
+
+=== COMPARACAO #231 -> #232 (ctx=menu) ===
+  bloco        old_mean   new_mean      delta  reducao
+  upd            14.500      3.383    -11.117    76.7%
+  alloc           2.446      0.055     -2.391    97.8%
+  dec             2.034      0.763     -1.270    62.5%
+  glerr_pre       0.008      0.008     +0.000    -0.6%
+  up              0.478      0.399     -0.079    16.5%
+  glerr_post      0.002      0.002     -0.000     1.8%
+  tot            19.468      4.611    -14.857    76.3%
+
+=== VEREDITO COMPARATIVO ===
+upd_old=14.500 upd_new=3.383 reducao=76.7%
+tot_new=4.611 vs teto_60fps=16.67
+
+=> DA_PRA_ANIMAR_EM_60: novo tot_mean=4.611 <= 16.67.
+
+=> FLAGS_FORTE: upd caiu 76.7%. Hipotese libtheora -O0 fortemente confirmada.
+   Proximo: se tot_new <= 16.67, remover congelamento como caminho principal e manter PATCH 2 v3b apenas como fallback opcional.
+   Se tot_new > 16.67, atacar o restante do budget (alloc/dec/up) ou thread, mas ja com causa raiz parcial provada.
+
+=== POR TEXTURA NOVO ctx=menu ===
+  ui\video_voroni_crop (432x160) n=50 tot_mean=1.348 dominante=upd
+      upd        mean=0.702 (52.1%)
+      alloc      mean=0.004 (0.3%)
+      dec        mean=0.438 (32.5%)
+      glerr_pre  mean=0.005 (0.4%)
+      up         mean=0.198 (14.7%)
+      glerr_post mean=0.001 (0.1%)
+  ui\video_water_crop (576x416) n=49 tot_mean=8.568 dominante=upd
+      upd        mean=6.591 (76.9%)
+      alloc      mean=0.117 (1.4%)
+      dec        mean=1.190 (13.9%)
+      glerr_pre  mean=0.012 (0.1%)
+      up         mean=0.655 (7.6%)
+      glerr_post mean=0.003 (0.0%)
+  ui\video_window (336x176) n=10 tot_mean=1.536 dominante=upd
+      upd        mean=1.076 (70.1%)
+      alloc      mean=0.001 (0.1%)
+      dec        mean=0.300 (19.5%)
+      glerr_pre  mean=0.004 (0.3%)
+      up         mean=0.154 (10.0%)
+      glerr_post mean=0.001 (0.1%)
+
+- Relatorio: dlgfix2_theoraprobe_collect_232_compare.txt
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco CLEAN-MENU-ANIMATED-DRYRUN-POS-232 (20261230_165956)
+
+- Foco: menu 60 fps. Build #232 (commit 5afae9858, CMAKE-O2) confirmou hipotese com dado forte:
+  - upd: 14.500 -> 3.383 ms (-76.7%)
+  - tot: 19.468 -> 4.611 ms (-76.3%)
+  - tot_new <= 16.67 => DA_PRA_ANIMAR_EM_60
+  - FLAGS_FORTE: libtheora -O0 era gargalo principal.
+- Observacao de risco residual: p95=12.262 ms, max=15.458 ms so Theora. Medio folga, pico perto do budget. Precisa validar FPS no build limpo.
+- Proximo passo: patch limpo CLEAN-MENU-ANIMATED. Dry-run salvo em dlgfix2_clean_menu_animated.diff.
+  - reverte THEORAPROBE;
+  - remove PATCH 2 v3b freeze;
+  - restaura caminho normal Update/DecompressFrame/glTexSubImage2D;
+  - remove extern g_ui_menu_active somente se ficar sem uso no cpp;
+  - mantem CMAKE-O2.
+- Depois do apply/build: menu deve animar sem flag. Teste: remover flag, instalar APK, abrir menu, verificar FPSMETER e estabilidade.
+- Cap mantido: apos validar menu animado, PARA o menu e volta para iluminacao dinamica em interiores.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (dry-run).
+
+## Bloco CLEAN-MENU-ANIMATED-APPLIED (20261230_174017)
+
+- Foco: menu 60 fps. CLEAN-MENU-ANIMATED APLICADO na branch diag (commit ac349640a).
+- Mudanca: reverte THEORAPROBE e remove PATCH 2 v3b freeze em src/Layers/xrRenderGL/glSH_Texture.cpp. Mantem CMAKE-O2 em cmake/XRay.Compiler.GNULike.cmake.
+- Objetivo: menu Theora animado por padrao, sem flag, usando caminho nativo restaurado.
+- Validacao antes do commit: probe presente; reverse unico; freeze removido; extern removido se sem uso; residuos=0; ASCII puro; diff aplicado == dlgfix2_clean_menu_animated.diff byte-a-byte + SHA256 match; staged == exatamente glSH_Texture.cpp.
+- Backup: src/Layers/xrRenderGL/glSH_Texture.cpp.bak_clean_menu_20261230_174017.
+- Residio nao bloqueante: header ainda pode declarar m_theora_menu_frozen. Isso pode gerar warning, mas nao deve quebrar com -Werror off. Higiene futura: micro-probe do header e remocao do membro se existir.
+- Proximo: disparar Android na branch diag pelo browser. Apos build verde: instalar APK, remover flag opcionalmente, abrir menu e verificar se anima em ~60 fps sem congelar.
+- Decisao por dado previa (#232): upd medio 3.383 ms, tot medio 4.611 ms, p95 12.262 ms, max 15.458 ms. Medio cabe folgado; pico perto do budget. Precisa validar FPS real.
+- Cap mantido: apos validar menu animado, PARA o menu e volta para iluminacao dinamica em interiores.
+
+## Bloco VIDEODIAG-PROBE-POS-233 (20261230_201233)
+
+- Foco: menu 60 fps. Build #233/ac349640a confirmado no log: THEORAPROBE=0.
+- Pendencia descoberta pelo sanity: VIDEODIAG=384 ainda presentes, incluindo GPU readback center. Isso nao e o probe removido, mas pode ser diagnostico antigo ativo.
+- Este bloco: probe read-only para localizar fontes de [VIDEODIAG], verificar gating por -video_diag, procurar glReadPixels/glGetTexImage/readback, analisar progressao Theora e candidatos de FPS no log.
+- Decisao: se GPU readback for incondicional ou caro, proximo passo eh dry-run para gate/remocao diagnostico. Se for apenas periodico e o menu estiver 60 fps, limpar depois como higiene e seguir para iluminacao dinamica em interiores.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco REMOVE-VIDEODIAG-READBACK-DRYRUN (20261230_202634)
+
+- Foco: menu 60 fps. Build ac349640a confirmado: THEORAPROBE=0 e FPSMETER/PHASEMS ja mostram menu nativo animado em ~60 fps na maior parte das janelas (total_ms frequentemente 6-11 ms).
+- Pendencia: VIDEODIAG ainda ativo nao por -video_diag, mas por log_this_frame baseado em s_upload_count % 30. Isso dispara FBO + glReadPixels + diagnostics periodicamente, com potencial stall GPU e spikes (ex.: frame 1713 avg_fps=21.91, total_ms=35.86).
+- Este bloco: dry-run read-only para remover o bloco caro de GPU readback/telemetry/first-frame diag em glSH_Texture.cpp, mantendo CHK_GL(glTexSubImage2D...).
+- Proximo: se sair TUDO_OK_REMOVE_VIDEODIAG_READBACK, autorizar apply cirurgico, commit/push, build #234, testar menu sem flag e confirmar ausencia de spikes.
+- Cap mantido: apos validar menu animado limpo, PARA o menu e volta para iluminacao dinamica em interiores.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (dry-run).
+
+## Bloco REMOVE-VIDEODIAG-READBACK-DRYRUN-V8 (20261230_220616)
+
+- Foco: menu 60 fps. v6/v7 abortaram com seguranca por whitelist positiva linha a linha: GLuint fbo = 0; e GLint swz[4]={0,0,0,0}; GLint mnf=0, mgf=0; sao declaracoes do bloco diagnostico FBO/readback/DBG-P2, nao codigo essencial.
+- v8 muda a validacao: em vez de whitelistar cada OTHER, usa rede de seguranca negativa no tail [err_after, closing). O tail so pode ser removido se nao contiver FORBIDDEN_TAIL essencial pos-upload, contiver DIAG_EVIDENCE, e tiver ESS puro = 0.
+- FORBIDDEN_TAIL inclui Update, DecompressFrame, frame.resize, glTexSubImage2D, frame.data(), swap essencial, return;, glBindTexture(desc, format = GL_RGBA/BGRA, w/h, frame vector, pos, etc.
+- Estrategia de remocao: tail inteiro pos-upload + linhas diag pre-upload unicas. CHK_GL(glTexSubImage2D(... frame.data() ...)) preservado.
+- Pos-validacoes: sobrevivencia do essencial, residuos=0, prefixo/sufixo fora da funcao identicos, ASCII puro.
+- Proximo: se sair TUDO_OK_REMOVE_VIDEODIAG_READBACK_V8, autorizar apply cirurgico (backup .bak + SHA match diff v8 + staged so glSH_Texture.cpp + commit + push), build #234, testar menu SEM flag, confirmar ausencia de spikes (frame 1713 avg_fps=21.91 deve sumir).
+- Cap mantido: apos validar menu animado limpo, PARA o menu e volta para iluminacao dinamica em interiores.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (dry-run).
+
+## Bloco REMOVE-VIDEODIAG-READBACK-V8-APPLIED (20261230_220909)
+
+- Foco: menu 60 fps. REMOVE-VIDEODIAG-READBACK v8 APLICADO na branch diag (commit e84cb8b45).
+- Mudanca: remove tail pos-upload inteiro [err_after, closing) + 6 linhas diag pre-upload em CTexture::apply_theora. Remove FBO readback periodico, telemetry, upload gate, first-frame diag, DBG-P2, VIDEODIAG. Mantem CHK_GL(glTexSubImage2D(... frame.data() ...)), swap essencial, Update/DecompressFrame/resize.
+- Objetivo: eliminar stall de GPU readback a cada 30 uploads que causava spikes (frame 1713 avg_fps=21.91, total_ms=35.86).
+- Validacao antes do commit: ESS=0 no tail, FORBIDDEN_TAIL ausente, DIAG_EVIDENCE presente, sobrevivencia do essencial, residuos=0, prefixo/sufixo fora da funcao identicos, ASCII puro, diff aplicado == dlgfix2_remove_videodiag_readback_v8.diff byte-a-byte + SHA256 match, staged == exatamente glSH_Texture.cpp.
+- Backup: src/Layers/xrRenderGL/glSH_Texture.cpp.bak_v8_20261230_220909.
+- Proximo: disparar Android na branch diag pelo browser. Apos build verde: instalar APK, remover flag antigo (rm -f /sdcard/XRay/theora_probe_unfreeze.flag), abrir menu SEM flag, observar FPS/estabilidade por 20-30s. Esperado: menu animando sem spikes de readback.
+- Cap mantido: apos validar menu animado limpo, PARA o menu e volta para iluminacao dinamica em interiores.
+
+## Bloco SANITY-234-READBACK-OFF (20261230_224554)
+
+- Foco: menu 60 fps. Build #234/e84cb8b45 com REMOVE-VIDEODIAG-READBACK aplicado.
+- Coletor read-only isolou sessao commit[e84cb8b45] e contou diagnosticos.
+- Criticos esperados: THEORAPROBE=0, GPU_readback=0, Theora_upload=0.
+- VIDEODIAG residual pode existir de outras fontes (Decode/Load/Present), mas o bloco caro de FBO readback em apply_theora deve sumir.
+- Decisao: se sanity OK e observacao visual confirmar menu animado sem spike, PARA o menu e volta para iluminacao dinamica em interiores.
+- Se sanity mostrar readback/upload !=0, confirmar APK e84cb8b45.
+- Se readback/upload=0 mas FPS/PHASEMS ainda tiver spike, proximo pesado vai para Opencode: perfil mais fino / thread / analise de dorender_ms fora do Theora.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco MENU-234-FINAL-VALIDACAO-OPERACIONAL (20261230_225253)
+
+- Foco: menu 60 fps. Build final do menu: e84cb8b45.
+- Confirmado por log: THEORAPROBE=0, GPU_readback=0, Theora_upload=0.
+- Diagnostico caro de FBO/readback em apply_theora foi removido com seguranca.
+- FPS apos warmup: mean=%.2f min=%.2f max=%.2f below40=%d.
+- PHASEMS apos warmup: mean=%.3f p95=%.3f max=%.3f.
+- Observacao do usuario: menu esta bem fluido, sem percepcao de travamento.
+- Decisao: MENU VALIDADO OPERACIONALMENTE. Nao caçar spikes residuais agora.
+- Pendencia nao bloqueante: VIDEODIAG residual de Decode/Load/Present permanece, mas nao e o readback caro de apply_theora.
+- Cap cumprido: parar o menu e voltar para iluminacao dinamica em interiores.
+- Proximo bloco: mapeamento read-only da iluminacao dinamica em interiores, antes de qualquer patch.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+
+## Bloco INTERIOR-LIGHTING-MAP-READONLY (20261231_203304)
+
+- Foco novo: iluminacao dinamica em interiores.
+- Restricao dura registrada: nao usar loading completo de 30 minutos como loop de teste.
+- Este bloco: mapeamento read-only no repo para localizar pipelines de luz, textura, shader, level/material, cache/launcher e Android GLES.
+- Objetivo do mapa: decidir entre (a) conversao offline de texturas, (b) cache/warm shader por dispositivo, (c) micro-cena/debug level, (d) save dourado, ou combinacao.
+- Nenhum source alterado, nenhum commit/push/build/merge neste bloco (read-only).
+- Relatorio: dlgfix2_interior_lighting_map.txt
+
+## Bloco LIGHTDIAG-COLOR-OUTLIER-MINE (20261231_221845)
+
+- Foco: iluminacao dinamica em interiores.
+- Mining read-only dos logs antigos com [LIGHTDIAG].
+- total_lightdiag_lines=2800
+- outlier_lines=10
+- Achado inicial: stats de cor mostraram max=255.00, sugestao forte de unidade errada (0-255 vs 0-1) ou artefato de log.
+- Hipotese estreita: algumas luzes dinamicas podem estar sendo registradas/entregues com cor fora da faixa normal 0..1.
+- Proximo passo: inspecionar log_light_diag.h e call sites para saber se o color logado e o valor real enviado ao shader ou apenas formatacao do hook.
+- Nenhum source alterado, nenhum build/commit/push.
+
+## Bloco LIGHTDIAG-255-FORENSICS (20261231_222625)
+
+- Foco: iluminacao dinamica em interiores.
+- Achado: 10 linhas [LIGHTDIAG] com color=(255,255,255), mesma luz point type=1 pos=(156.18,-6.53,190.22) range=5 shadow=0 frames 1127-1162.
+- Leitura: anomalia concreta, mas pequena. Pode ser valor real fora de faixa 0..1 ou artefato do hook. Proximo: forensics read-only do log e codigo.
+- Nenhum source alterado, nenhum build/commit/push.
+
+## Bloco LIGHT-COLOR-TYPE-PROBE (20261231_224337)
+
+- Foco: iluminacao dinamica em interiores / anomalias visiveis invisiveis.
+- Achado anterior: [LIGHTDIAG] loga diretamente L->color.r/g/b. O valor 255 nao e formatacao do hook.
+- Pergunta unica agora: L->color e float 0..1 ou byte/DWORD 0..255?
+- Se float: 255 e valor real suspeito e precisa rastrear atribuicao.
+- Se byte/DWORD: 255 pode ser artefato de representacao de cor branca; encerrar linha e voltar ao foco de interiores.
+- Nenhum source alterado, nenhum build/commit/push.
+
+## Bloco INTERIOR-LIGHT-VISUAL-EVIDENCE-PROBE (20261231_225739)
+
+- Foco: iluminacao dinamica em interiores.
+- Evidencia visual nova: prints mostram lampadas/tubulares acesas como objetos emissive, mas sem iluminar paredes/chao/NPCs.
+- Ha cortes diagonais/pretos suspeitos, sugerindo stencil/scissor/light volume mascarado ou invertido.
+- Achado anterior confirmado: Fcolor e float; color=(255,255,255) no LIGHTDIAG e valor real, nao artefato de byte.
+-correcao: MUZZLELIGHT3 esta em accum_point e nao prova muzzle/arma; e debug de point light.
+- Hipoteses principais: H1 stencil/scissor mascarando luz; H2 shader de acumulacao errado no GLES; H3 cor/intensidade em unidade errada; H4 luz interior tratada como emissive-only/static; H5 material/textura contribuindo.
+- Proximo: probe read-only de accum_point, enable_scissor/dbt, r2_R_lights, Fcolor e tags de log atuais.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco NO-STENCIL-SCISSOR-PROBE (20261231_230118)
+
+- Foco: iluminacao dinamica em interiores.
+- Evidencia visual: lampadas/tubulares acesas como emissive, mas sem iluminar superficies; cortes diagonais suspeitos.
+- Suspeito estrutural forte: command line antiga mostra (no_stencil), enquanto accum_point usa stencil/Carmack reverse para light volume.
+- Log atual tem LIGHTDIAG=0; provavel ausencia de /sdcard/XRay/render_diag.txt e/ou log ser de menu, nao da sessao dos prints.
+- color=(255,255,255) continua anomalia real porque Fcolor e float, mas agora nao e necessariamente a causa principal da escuridao.
+- Proximo: probe read-only de no_stencil/bStencil/GL_STENCIL/set_Stencil/enable_scissor/accum_point/shader refs.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco NO-STENCIL-EXACT-PROBE (20261231_230406)
+
+- Foco: iluminacao dinamica em interiores.
+- Correcao: render_diag.txt existe, então LIGHTDIAG está habilitado; log atual não tem LIGHTDIAG porque parece ser menu/boot-only, sem level carregado.
+- Suspeito principal elevado: command line atual tem (no_stencil), e accum_point usa stencil/Carmack reverse para light volume.
+- Backend GL tem gate no_stencil que pode glDisable(GL_STENCIL_TEST).
+- color=(255,255,255) continua anomalia real, mas secundária frente à possível ausência de acumulação dinâmica por stencil.
+- Proximo: probe read-only do código exato de set_Stencil/no_stencil, origem da flag, user_android_display.ltx e Core.Params.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STENCIL-ORIGIN-CONTEXT-PROBE (20261231_231025)
+
+- Foco: iluminacao dinamica em interiores.
+- Estado: log atual e menu/boot-only; render_diag.txt existe; LIGHTDIAG=0 porque nao houve level carregado.
+- Achado forte: backend GL tem gate no_stencil que, se Core.Params contiver -no_stencil, transforma set_Stencil(TRUE) em glDisable(GL_STENCIL_TEST).
+- Nuance critica: log mostra (no_stencil), mas codigo procura -no_stencil. Preciso descobrir string real e origem.
+- Segundo suspeito: glHW.cpp tem attributes.stencil=false em algum caminho; android_gles_renderer.cpp tem SDL_GL_STENCIL_SIZE=8 em outro. Preciso descobrir contexto ativo.
+- Hipotese principal: light volume dinamico depende de stencil, mas stencil esta desligado/indisponivel no Android/GLES.
+- color=(255,255,255) permanece anomalia real secundaria; nao misturar com stencil agora.
+- Proximo: probe read-only de origem da flag, command line exata, entry_point/android params, contexto GL stencil e r2 no_stencil usage.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STENCIL-CONTEXT-EXACT-PROBE (20261231_231641)
+
+- Foco: iluminacao dinamica em interiores.
+- Correcao decisiva dada pelo usuario: parametros entre parenteses no command line indicam opcao DESATIVADA. Portanto (no_stencil) nao ativa o gate -no_stencil.
+- Hipotese H_flag_no_stencil morta para esta sessao: Core.Params nao contem -no_stencil literal.
+- Nova hipotese principal: contexto/framebuffer GL pode estar sem stencil buffer util, mesmo sem flag, quebrando accum_point/accum_spot via Carmack reverse.
+- Conflito no codigo: glHWCaps.cpp declara bStencil=TRUE, mas glHW.cpp tem attributes.stencil=false em algum caminho; android_gles_renderer.cpp tem SDL_GL_STENCIL_SIZE=8 em outro.
+- Pergunta unica: qual caminho de criacao de contexto GL esta ativo no APK atual e se ele pede/obtém stencil buffer.
+- color=(255,255,255) permanece anomalia real secundaria; nao misturar com stencil agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco ACTIVE-GL-CONTEXT-PROBE (20261231_232158)
+
+- Foco: iluminacao dinamica em interiores.
+- Correcao decisiva do usuario: (no_stencil) no command line significa opcao DESATIVADA. Portanto H_flag_no_stencil esta morta para esta sessao.
+- attributes.stencil=false aparece em caminho Emscripten/WebGL, provavelmente nao ativo no Android. Precisa confirmar ifdef.
+- SDL_GL_STENCIL_SIZE=8 aparece em glHW.cpp e android_gles_renderer.cpp. Precisa descobrir qual cria o contexto real ativo.
+- entry_point Android usa render_gl::GetRendererModule(); android_gles_renderer.cpp tem cara de stub ([GLES-STUB]).
+- Nova hipotese principal: contexto/framebuffer ativo pode nao ter stencil buffer util, ou stencil esta sendo perdido/inviabilizado em render target, mesmo sem flag.
+- color=(255,255,255) permanece anomalia real secundaria; nao misturar com stencil agora.
+- Proximo: probe read-only do contexto GL ativo, ifdef Web vs Android, gate do STENCILDIAG e glHWCaps.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco GLHW-CONTEXT-ORDER-PROBE (20261231_232641)
+
+- Foco: iluminacao dinamica em interiores.
+- Estado: H_flag_no_stencil morta; (no_stencil) no command line significa desativado.
+- Estado: attributes.stencil=false e caminho Web/Emscripten, provavelmente irrelevante para Android.
+- Estado: android_gles_renderer.cpp parece stub; entry_point Android usa render_gl.
+- Novo suspeito principal: glHW.cpp pode criar contexto SDL antes de setar SDL_GL_STENCIL_SIZE=8.
+- Se confirmado, isso explicaria stencil ausente/inutil sem GL error, quebrando light volume/Carmack reverse.
+- STENCILDIAG existe e usa render_diag.txt; render_diag.txt existe; log atual menu-only nao teve cena 3D suficiente.
+- Proximo: probe read-only da ordem exata SDL_GL_SetAttribute/CreateContext em glHW.cpp e defines de plataforma.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco CTX-ORDER-DLIGHT-PROBE (20261231_232910)
+
+- Foco: iluminacao dinamica em interiores.
+- Estado anterior: (no_stencil) desativado; caminho Web attributes.stencil=false irrelevante para Android; android_gles_renderer parece stub; render_gl/glHW.cpp e o caminho provavel.
+- Pergunta P1: SetPrimaryAttributes() com SDL_GL_STENCIL_SIZE=8 e chamado antes de SDL_GL_CreateContext()?
+- Pergunta P2: r2_allow_r1_lights off / r1_dlights on desligam accumulation de point/spot lights no R2/GL?
+- Novo suspeito config: r2_allow_r1_lights off pode impedir luzes dinamicas R1 de serem usadas pelo renderer R2.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco R1LIGHTS-CTX-ORDER-PROBE (20261231_233228)
+
+- Foco: iluminacao dinamica em interiores.
+- Estado anterior: (no_stencil) desativado; caminho Web attributes.stencil=false irrelevante; android_gles_renderer parece stub; render_gl/glHW.cpp e caminho provavel.
+- Suspeito forte novo: user_android_display.ltx tem r1_dlights on e r2_allow_r1_lights off.
+- Pergunta P1: SetPrimaryAttributes(), que pede SDL_GL_STENCIL_SIZE=8, e chamado antes de SDL_CreateWindow/SDL_GL_CreateContext?
+- Pergunta P2: R2FLAG_R1LIGHTS / r2_allow_r1_lights bloqueia accum_point/accum_spot no renderer R2/GL?
+- Se P2 for verdadeira, causa provavel e config/pipeline: luzes dinamicas R1 existem mas sao ignoradas pelo R2.
+- Se P1 for ruim, causa provavel e contexto GL sem stencil por ordem errada de SDL_GL_SetAttribute/CreateContext.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco R1LIGHTS-USAGE-OBTAIN-PROBE (20261231_233919)
+
+- Foco: iluminacao dinamica em interiores.
+- Estado anterior: r2_allow_r1_lights off nao aparece bloqueando diretamente accum_point/accum_spot em r2_R_lights.cpp.
+- Estado anterior: ObtainRequiredWindowFlags e chamado antes de SDL_CreateWindow; falta confirmar se chama SetPrimaryAttributes.
+- Pergunta P1: ObtainRequiredWindowFlags do render_gl chama SetPrimaryAttributes()?
+- Pergunta P2: R2FLAG_R1LIGHTS e usado efetivamente em algum lugar ou e flag morta/legada?
+- Pergunta P3: Onde LP.v_point / LP.v_spot sao populados e sob quais condicoes?
+- Se P1 for OK e P2 for morta, stencil/config saem do centro e foco vira coleta/visibilidade/shader/uniform/material.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco LIGHTDB-STATIC-PROBE (20261231_234211)
+
+- Foco: iluminacao dinamica em interiores.
+- Achado novo: R2FLAG_R1LIGHTS e usado em Light_DB.cpp: if (L->flags.bStatic && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS)) return; Isso pode descartar luzes estaticas antes de Export(package).
+- Isso explica melhor os prints: lampadas/tubulares visíveis como objeto/emissive, mas sem iluminar superficies.
+- Contexto/stencil: D3DXRenderBase::ObtainRequiredWindowFlags chama HW.SetPrimaryAttributes; se render_gl usa essa base, SDL_GL_STENCIL_SIZE=8 e pedido antes de SDL_CreateWindow. Hipotese de ordem errada enfraquece.
+- Proximo: probe read-only de Light_DB.cpp completo, bStatic, L_Dynamic/Export, heranca render_gl e ltx.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco BSTATIC-OWNER-PROBE (20261231_234813)
+
+- Foco: iluminacao dinamica em interiores.
+- Achado decisivo: CLight_DB::add_light descarta luzes estaticas se R2FLAG_R1LIGHTS estiver off: if (L->flags.bStatic && !ps_r2_ls_flags.test(R2FLAG_R1LIGHTS)) return; antes de L->Export(package).
+- Config atual: user_android_display.ltx tem r2_allow_r1_lights off.
+- Hipotese principal: lampadas/tubulares de interiores sao luzes estaticas de mapa e estao sendo ignoradas pelo renderer.
+- Pendencia: confirmar quem seta bStatic=true e se os objetos dos prints caem nesse caminho.
+- Ruído observado: ha possivel linha duplicada/mal indentada de LightDiag::LogLightStatic em add_light.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco BSTATIC-ORIGIN-CONFIRM (20261231_235054)
+
+- Foco: iluminacao dinamica em interiores.
+- Gate confirmado: CLight_DB::add_light descarta luzes estaticas se R2FLAG_R1LIGHTS off.
+- Pendencia: confirmar origem de bStatic=true em Light_DB.cpp linhas 30 e 112.
+- Se bStatic=true vier de luzes estaticas de mapa/interiores, r2_allow_r1_lights off e causa provavel da escuridao visual sem erro GL.
+- LightDiag D0 usa enable_lightdiag.txt e lightdiag_d0.txt; diferente do [LIGHTDIAG] do engine log que usa render_diag.txt.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STATIC-LIGHT-CONSUMPTION-PROBE (20261231_235846)
+
+- Foco: iluminacao dinamica em interiores.
+- Candidato forte: luzes estaticas de mapa/interiores sao criadas com bStatic=true em Light_DB::Load e LoadHemi.
+- Gate: add_light descarta bStatic se R2FLAG_R1LIGHTS off, antes de Export(package).
+- Config atual: r2_allow_r1_lights off.
+- Isso explica prints: lampadas/tubulares visiveis como emissive, mas sem iluminar superficies; sem erro GL; global.
+- Pendencia read-only: confirmar consumo de v_static/v_hemi, save do ltx e override por command line/console.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STATIC-LIGHT-CHAIN-FINAL-PROBE (20270101_000726)
+
+- Foco: iluminacao dinamica em interiores.
+- Estado: confirmado que luzes estaticas sao criadas com bStatic=true e guardadas em v_static/v_hemi.
+- Estado: confirmado gate em add_light: bStatic + R2FLAG_R1LIGHTS off => return antes de Export(package).
+- Estado: config atual tem r2_allow_r1_lights off.
+- Lacuna: ainda nao visto quem consome v_static/v_hemi e se elas passam por add_light/Export/package.
+- Se v_static/v_hemi forem consumidas por add_light, causa provavel e r2_allow_r1_lights off.
+- Se v_static/v_hemi nunca forem consumidas, causa provavel e luz estatica carregada mas nunca exportada para o renderer.
+- Proximo: probe read-only final da corrente: Light_DB completo, repo-wide v_static/v_hemi, package/add_light/spatial, config save/override.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STATIC-LIGHT-SPATIAL-INSERTION-PROBE (20270101_001852)
+
+- Foco: iluminacao dinamica em interiores.
+- Achado forte: v_static/v_hemi sao populados em Light_DB::Load/LoadHemi, mas repo-wide so aparecem em reserve/push_back/clear.
+- Isso sugere luz estatica carregada mas nunca consumida/exportada/inserida no renderer.
+- add_light e chamado por caminhos espaciais (r2_R_calculate / r__dsgraph_build), nao por loops em v_static/v_hemi.
+- r2_allow_r1_lights off ainda pode ser gate condicional, mas so importa se a luz chegar a add_light.
+- Proximo: probe read-only de insercao espacial/export de luzes estaticas, Light_Package, light.cpp, r2_R_calculate, r__dsgraph_build e git history curto.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STATIC-LIGHT-INSERT-ARCHAEOLOGY (20270101_002400)
+
+- Foco: iluminacao dinamica em interiores.
+- Confirmado: v_static/v_hemi sao storage morto (so reserve/push_back/clear). Update() nunca os itera.
+- Confirmado: add_light so e alimentado por queries espaciais STYPE_LIGHTSOURCE; luzes estaticas nunca sao inseridas no SpatialSpace.
+- Reordenacao: r2_allow_r1_lights off e gate CONDICIONAL e secundario; a luz nem chega em add_light. Testar config agora seria chute.
+- Nuance: point lights de Load tem tipo certo (default STYPE_LIGHTSOURCE) mas faltam insert; hemi lights tem tipo HEMI e consumidor propio (LightTrack), mapear separado.
+- Pergunta unica: onde o engine original inseria luzes estaticas no SpatialSpace e esse insert foi perdido na portabilidade?
+- Proximo: arqueologia read-only (git log -S insert_this/SpatialSpace/add_light/v_static/v_hemi; padrao de insert de outras luzes; quem chama Lights.Load/LoadHemi; procurar AddToScene/Register/ExportAll).
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco LINCHPIN-SETACTIVE-TWO-WORLDS (20270101_004225)
+
+- Foco: iluminacao dinamica em interiores.
+- CORRECAO HONESTA: a hipotese "storage morto" NAO esta confirmada. Depende do linchpin light::set_active(true).
+- Mundo 1 (set_active INSERE no spatial): luz estatica chega em add_light; gate r2_allow_r1_lights off a mata antes do Export. Causa = CONFIG. Teste barato (ltx, sem rebuild) vale.
+- Mundo 2 (set_active NAO insere): luz estatica fica so em v_static/v_hemi; q_sphere nunca a ve; add_light nunca roda; gate nem e alcancado. Causa = CODIGO (insert/export perdido). Mudar config nao adianta.
+- Ambos os mundos produzem os MESMOS prints (lampada emissive visivel, superficie escura, sem GL error).
+- Corrente de consumo confirmada: q_sphere(STYPE_LIGHTSOURCE) -> add_light -> gate R2FLAG_R1LIGHTS (se bStatic) -> Export(package) -> v_point/v_spot/v_shadowed.
+- Pendencia adicional: mesmo no Mundo 1, q_sphere exige sector_id valido; se a portabilidade quebrar associacao de setor de luz estatica, ela e pulada (continue) mesmo inserida.
+- Proximo: ler linchpin set_active + rabo do relatorio (I/J/K/L/M/N) para escolher Mundo 1 ou 2 e o caminho de correcao (config vs codigo).
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco LINCHPIN-SPATIALBASE (20270101_004547)
+
+- Foco: iluminacao dinamica em interiores.
+- Linchpin vazio em light.cpp NAO confirma Mundo 2; logica pode estar inline em light.h ou em SpatialBase.
+- Construtor light::light() : SpatialBase(...) so referencia o espaco, nao insere.
+- Pergunta unica: onde uma light entra no SpatialSpace? set_active inline chama insert_this? SpatialBase insere sozinho? Ou a insercao esta perdida para luz estatica?
+- Proximo: probe read-only de light.h (inline), SpatialBase (header+cpp), repo-wide insert_this, git log -S set_active/insert_this.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco ISPATIAL-REGISTER-LINCHPIN (20270101_005232)
+
+- Foco: iluminacao dinamica em interiores.
+- Correcao: set_active NAO e inline (declarado override em light.h, definido em .cpp a localizar repo-wide). Secao C anterior pegou forward decl em PHObject.h; definicao real em xrCDB/ISpatial.
+- Tres cenarios agora (nao dois):
+  C1: SpatialBase ctor registra e register nao depende do tipo no momento -> luz no spatial -> add_light -> gate r2_allow_r1_lights off mata. Causa=CONFIG. Teste barato (ltx, sem rebuild).
+  C2: ctor nao registra; registro so via set_active/spatial_move. Se set_active(true) no Load registra -> vira C1. Se nao -> storage morto. Causa=CODIGO (insert/export perdido).
+  C3: ctor registra MAS register depende do tipo, e spatial.type ainda e default no base ctor (ordem de init C++) -> luz cai no bucket errado -> q_sphere(STYPE_LIGHTSOURCE) nunca acha -> add_light nunca roda. Causa=CODIGO sutil (ordem de inicializacao). Sem erro, sem crash.
+- Todos os tres produzem os mesmos prints (lampada emissive visivel, superficie escura, sem GL error).
+- Perguntas decisivas: Q1 SpatialBase(space) chama spatial_register()? Q2 spatial_register usa spatial.type para escolher bucket? Q3 set_active(true) chama register/insert?
+- Proximo: ler ISpatial.cpp 18-140 + ISpatial.h (SpatialBase/ISpatial_DB) + set_active repo-wide + light.cpp 195-235 + q_sphere filtro por tipo.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco SETACTIVE-LINCHPIN-FINAL (20270101_011325)
+
+- Foco: iluminacao dinamica em interiores.
+- Q1 CONFIRMADO: SpatialBase ctor NAO registra (node_ptr=NULL, so guarda space). Luz nao entra no spatial na criacao.
+- Q2 CONFIRMADO: spatial_register usa insert(this) PELA ESFERA; tipo e lido na query, nao na insercao. Cenario C3 (bug de ordem de init de tipo) MORTO.
+- Erro meu corrigido: grep anterior filtrou so *.cpp e perdeu a definicao de light::set_active (provavel inline IC em light.h). Destructor chama set_active(false), pista forte de par register/unregister.
+- Linchpin real: set_active(true) chama spatial_register()? Sim -> C1 (causa=CONFIG r2_allow_r1_lights, teste barato ltx). Nao -> C2 (causa=CODIGO insert perdido, precisa patch+build).
+- Proximo: ler set_active em light.h + light.cpp (agora incluindo .h), repo-wide spatial_register, git log -S spatial_register.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar agora.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco ENVIRONMENT-MAP-AND-LINCHPIN-CLOSED (20270101_011945)
+
+- Foco: iluminacao dinamica em interiores (sintoma A: lampada emissive acesa + superficie escura).
+- LINCHPIN FECHADO POR CODIGO: light::set_active(true) chama spatial_register() -> insert(this). C2 (storage morto) MORTO. C3 MORTO. C1 VERDADEIRO.
+- Corrente fechada: Load -> set_active(true) -> register -> q_sphere acha -> add_light -> gate (bStatic && !R2FLAG_R1LIGHTS) -> r2_allow_r1_lights off => return antes de Export -> sem accum -> parede escura, sem GL error.
+- Causa PROVAVEL = config r2_allow_r1_lights off. MAS condicionada a confirmar o AMBIENTE dos prints.
+- RISCO DE FALSO POSITIVO: ~/xray-16 + /sdcard/XRay/user_android_display.ltx = build NATIVO Android. Se os prints forem do WINLATOR, o ltx correto e OUTRO (prefixo Wine). Editar o ltx nativo = sessao perdida.
+- Pergunta binaria ao usuario: prints = nativo Android OU Winlator?
+- Plano B honesto (se ligar config NAO acender): proximo suspect = sector_id de luz estatica (break independente do gate). Anotado, nao misturado.
+- Sintoma SEPARADO (nao tocar agora, um por vez): "luz vazando / sombras nos lugares das luzes" = possivel luz DINAMICA nao-estatica com problema de stencil/portal. Pendencia futura.
+- color=(255,255,255) permanece anomalia secundaria; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco BAK-GATE-CENSUS (20270101_012337)
+
+- Ambiente CONFIRMADO (confianca alta): prints = NATIVO Android. Log atual (12-30) e menu-only; os prints sao da sessao 12-05 cujo log hoje e o .bak, com render_diag.txt armado (mtime 12-05 00:07).
+- Mina de ouro: .bak (12-05 20:28) = log nativo de interior com [LIGHTDIAG] ativo. Minerar read-only ANTES de qualquer sessao nova.
+- Separacao de FENOMENOS (nao misturar):
+   F1 escuridao = luzes ESTATICAS de mapa mortas pelo gate r2_allow_r1_lights off em add_light (nunca chegam em accum_point).
+   F2 color=255 = luzes DINAMICAS (range pequeno) que PASSAM pelo gate, sao logadas, mas com cor errada. Bug SEPARADO.
+- Predicao falsificavel no .bak: [LIGHTDIAG] deve mostrar MUITAS entradas pequenas (range~5 color=255) e POUCAS/NENHUMA grande (range de sala). Se aparecer luz GRANDE de sala em [LIGHTDIAG], hipotese do gate CAI (culpado volta a ser shader/stencil/sector) e reabrimos.
+- Lógica-chave: [LIGHTDIAG] so roda em accum_point => so roda p/ luz que passou pelo gate. Ausencia de luzes grandes no log = elas foram mortas antes.
+- D0 (se existir da 12-05): LogLightStatic so roda DEPOIS do gate => bStatic=1 no d0 implicaria flag ON naquela sessao; ausencia de bStatic=1 consistente com flag OFF.
+- PROXIMO PASSO (apos censo): se censo confirmar F1, teste de config CONTROLADO no NATIVO: backup .bak do user_android_display.ltx; mudar SO r2_allow_r1_lights off->on; carregar MESMO interior; 3 prints nomeados; restaurar; comparar. PASSA=paredes acendem. FALHA=Plano B sector_id (leitura read-only, sem 2a sessao). Requer autorizacao do usuario p/ mudar config + abrir sessao.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco F1-LOG-CONFIRM-BASELINE (2027-01-01_012835)
+
+- Foco: iluminacao dinamica em interiores.
+- F1 CONFIRMADO POR LOG (discriminador tipo/sombra): ausencia de type=1 shadow=1 (POINT+sombra = estatica de sala, por Load set_type(POINT)+set_shadow(true)) em [LIGHTDIAG] do .bak (12-05). Estaticas de sala mortas no gate r2_allow_r1_lights off antes de accum_point.
+- F2 ISOLADO: color=255 so em type=1 shadow=0 range=5 (dinamica que PASSOU pelo gate). Bug de cor em dinamica, SEPARADO de F1.
+- Incerteza residual a fechar neste bloco: (a) valores do enum POINT/OMNIPART; (b) existe caminho criando luz de sala como OMNIPART? Se nao, as 14 type=3 shadow=1 sao particulas, nao lampadas -> gate confirmado sem ambiguidade.
+- Baseline FPS do .bak (flag OFF, interior escuro) extraido p/ comparar com teste flag ON: criterio = acendeu E manteve ~60?
+- d0 (lightdiag_d0.txt) mtime 12-30 = menu-only; NAO usado p/ confirmar gate.
+- PROXIMO (fronteira que muda estado; requer autorizacao explicita): teste de config CONTROLADO no NATIVO: backup .bak do user_android_display.ltx; mudar SO linha 272 r2_allow_r1_lights off->on; carregar MESMO interior; 3 prints nomeados + log captura FPSMETER; comparar visual e FPS vs baseline. PASSA=F1 confirmado visualmente + custo FPS medido. FALHA=Plano B sector_id (read-only, sem 2a sessao).
+- AVISO HONESTO: ligar a flag = DIAGNOSTICO+MEDICAO de viabilidade, nao correcao final. Se custar FPS demais, correcao real = codigo/lightmap/hybrid (discutir depois, com dado).
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco LIGHTDIAG-REAL-DISTRIBUTION (2027-01-01_013332)
+
+- Foco: iluminacao dinamica em interiores.
+- CORRECAO DE ERRO MEU: greps anteriores usaram padrao adjacente type=N shadow=M, que NAO casa o formato real de [LIGHTDIAG] (type=N pos=... range=... color=... shadow=M). O "type=1 shadow=1 = 0" anterior era TRIVIAL, nao evidenciava nada. Os 360/14 do censo eram de OUTRO formato (adjacente), provavelmente [MUZZLELIGHT3], nao [LIGHTDIAG].
+- Enum CONFIRMADO (Render.h): DIRECT=0 POINT=1 SPOT=2 OMNIPART=3 REFLECTED=4.
+- Assinatura estatica de sala (Load): POINT(1)+shadow(1). [LIGHTDIAG] so roda em accum_point => presenca = chegou ao accum.
+- Pergunta decisiva (metodo correto via sed): existe ALGUMA linha [LIGHTDIAG] com shadow=1? type=1 shadow=1?
+   0 shadow=1 em [LIGHTDIAG] => estaticas mortas ANTES do accum (gate r2_allow_r1_lights off). F1 confirmado de verdade.
+   type=1 shadow=1 > 0 em [LIGHTDIAG] => estaticas passaram do gate mas sala escura => gate NAO e a causa; reabrir shader/stencil/sector.
+- Teste de config CONTROLADO continua EM ESPERA ate esta distribuicao real confirmar F1 sem o bug de metodo.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco LIGHTDIAG-EMITTER-POSITIONAL (2027-01-01_014019)
+
+- Foco: iluminacao dinamica em interiores.
+- CORRECAO CONCEITUAL: POINT+sombra (estatica de sala) NUNCA e logada como type=1 shadow=1; em Export ela vira 6 OMNIPART type=3 shadow=1 com a MESMA pos. Logo type=1 shadow=1=0 era nao-probativo. Os 228 type=3 shadow=1 sao essas expansoes de luzes que PASSARAM do gate.
+- Dado solido novo: 306 [LIGHTDIAG] com shadow=1 => luz com sombra CHEGA ao accum => pipeline de sombra nao esta globalmente morto (descarta "stencil quebrado em tudo" como causa unica).
+- Ambiguidade que bloqueia F1: os 228 type=3 shadow=1 podem ser estaticas (flag ON em 12-05) ou torch (sempre passam). Discriminador = pos FIXA de alta contagem (estatica, multiplas coexistindo) vs pos MOVEL/baixa contagem (torch, uma fonte).
+- Bloco read-only: emissor [LIGHTDIAG] (loga bStatic/NEW/MOVE?), noshadows config+default, default de r2_allow_r1_lights, posicional type=3 shadow=1 e type=1 shadow=0 color=255.
+- Arvore pos-bloco: (i) posicional mostra varias pos FIXAS alta-contagem nos type=3 => estaticas passavam em 12-05 => flag ON => F1 NAO explica prints => reabrir eixo posterior (shader/sector/uniform/scissor), agora com dado de que sombra chega ao accum. (ii) so pos MOVEL/baixa-contagem => flag OFF em 12-05 => F1 candidata => proximo = teste off->on COM AUTORIZACAO. (iii) inconclusivo => teste off->on e o unico definitivo; proponho com autorizacao e nao abro mais read-only.
+- color=255 (F2) = dinamica sem sombra; bug SEPARADO; nao misturar com F1.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco TYPE3-FINGERPRINT-DECIDES-F1 (2027-01-01_014529)
+
+- Foco: iluminacao dinamica em interiores.
+- Equivalencia logica fechada: existe type=3 shadow=1 com fingerprint ESTATICA (pos fixa + cor constante + multi-line) <=> flag R1LIGHTS estava ON em 12-05 <=> estaticas passaram do gate <=> F1 MORTA, culpado POSTERIOR. Se todos type=3 sao DINAMICOS (cor animando/branca/pos movendo) <=> consistente com flag OFF <=> F1 candidata.
+- Default codigo: R2FLAG_R1LIGHTS AUSENTE no initializer => OFF. ltx atual: off. (ltx 12-05 desconhecido, sobrescrito em 12-30.)
+- Discriminador estatica-vs-fogo/torch: cor CONSTANTE + pos SEM jitter ao longo dos frames = baked static; fogo/torch animam cor/pos.
+- Basta UMA pos type=3 com cor_constante para matar F1.
+- Arvore pos-bloco: (a) achou estatica => F1 MORTA; pivô read-only p/ eixo POSTERIOR (accum shader/uniform/stencil/sector/scissor das omnipart), SEM sessao. (b) so dinamico/inconclusivo => teste off->on e o unico definitivo; proponho com AUTORIZACAO e nao abro mais read-only. (c) log de camera presente => corrobora torch se pos track camera.
+- Este e o ULTIMO read-only que discrimina sem sessao; alem dele so uma sessao controlada settle.
+- color=255 (F2) vive em type=1 shadow=0; bug SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco F1-DEAD-PIVOT-OMNIPART-STENCIL (2027-01-01_015320)
+
+- Foco: iluminacao dinamica em interiores.
+- RELEITURA DECISIVA (secao 2 do bloco anterior): type=3 omnipart com cores CONSTANTES de alta contagem (75,75,26) incl. azul-acinzentado fluorescente = LAMPADAS ESTATICAS DE SALA que PASSARAM do gate e chegaram ao accum_point em 12-05. Fogueira animaria cor (cauda de baixa contagem); lanterna nao e azul-acinzentada nem vira omnipart.
+- DOIS MODELOS EMPILHADOS:
+   Camada1 (atual, barata): ltx 12-30 tem r2_allow_r1_lights OFF (+ default codigo OFF) => hoje estaticas morrem no gate.
+   Camada2 (bug REAL dos prints): mesmo flag ON (12-05), estaticas entram no accum mas sala escura => falha POST-accum (stencil/RT/shader das omniparts no GLES).
+- CONSEQUENCIA: o .bak de 12-05 JA E o experimento flag-ON. NAO ha necessidade de sessao p/ provar Camada2; prints+log ja mostram flag on, estaticas no accum, sala escura. Ligar flag so reproduziria 12-05 (estaticas voltam ao log, sala segue escura).
+- PIVO: leitura read-only do caminho pos-accum: accum_point omnipart -> mascara de volume (stencil/Carmack) -> render target + anexo de stencil no GLES. E onde a suspeita ORIGINAL de stencil pousa de fato (nao contexto, nao flag, mas o RT/mascara da acumulacao).
+- Bloco: (A) fingerprint por pos (awk, sed corrigido); (B) auditoria set_shadow (torch/muzzle NAO sombra => type=3 so estatica); (C) ordem [LIGHTDIAG] vs stencil em accum_point.cpp (logado=entrou accum ou stencil ok?); (D) localizar RT do accum + formato stencil GL.
+- Falsificador mantido: se (B) revelar dinamica com set_shadow(true) E (A) mostrar flicker nas 4 pos, ambiguidade volta e so o teste off->on (autorizado) separa — mas ele testaria Camada1+persistencia Camada2, nao conserto.
+- color=255 (F2) vive em type=1 shadow=0; bug SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco BAK-STENCILDIAG-OMNI-PATH (2027-01-01_015854)
+
+- Foco: iluminacao dinamica em interiores.
+- CAMADA2 PROVADA POR DADO (A+B+C): 3 lampadas estaticas de mapa (pos mundo fixa, cor constante, incl. fluorescente azul-cinza) viraram omnipart type=3, ENTRARAM no acumulador (logadas) em 12-05 com flag ON, e a sala seguiu escura nos prints. Gate NAO e a causa. Falha POST-acumulacao.
+- tag=spot nos omniparts => estao roteadas por accum_spot.cpp (hacks C14/C15/C16/T2 de OMNIPART ja existem la). Eixo de leitura = accum_spot.cpp, nao accum_point.cpp.
+- log_light_diag dispara ANTES de set_Stencil/draw_volume => "logado" = entrou na funcao, NAO = stencil funcionou.
+- LACUNA MINHA CORRIGIDA: [STENCILDIAG] nunca foi grepado no .bak. render_diag.txt armado 12-05 00:07; .bak interior 12-05 20:28 => [STENCILDIAG] pode ja conter stencilSize/ref/mask/wmask do acumulador DURANTE o interior. LEITURA DE MAIOR VALOR, SEM SESSAO.
+- Arvore pos-bloco: (i) stencilSize=0 no acumulador => mecanismo Camada2 = RT do accum sem anexo de stencil (ou attach falhando) => mascara de volume ineficaz, sem GL error. (ii) stencilSize=8 mas ref/mask/wmask ou dwLightMarkerID errados => Carmack reverse com marcador invalido => EQUAL nunca passa. (iii) fbStatus != 0 => framebuffer incompleto no accum. (iv) nenhum [STENCILDIAG] no .bak => gate de log nao disparou no accum; ai o proximo passo e ler accum_spot/glSH_RT a fundo (read-only) e, se insuficiente, UMA sessao minima com [STENCILDIAG] ja armado (pedindo autorizacao).
+- color=255 (F2) vive em type=1 shadow=0 (provavel light_omni do torch, set_shadow(false)); bug SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STENCIL-MASK-ORDER-PROBE (2027-01-01_020157)
+
+- Foco: iluminacao dinamica em interiores.
+- Camada2 refinada: stencilSize=8, stencilObj=2, fbStatus=0x8CD5 (COMPLETE), err=0x0 em 6000 amostras do .bak. NAO e ausencia de stencil. O buffer existe e esta anexado.
+- ANOMALIA CENTRAL: P3-mask-back loga mask(leitura)=0x1 wmask(escrita)=0xFF, enquanto a caligrafia D3D original do passe traseiro e writeMask=0x01 readMask=0xff. Possivel inversao write/read no wrapper GL ou nos literais de accum_spot.cpp para OMNIPART.
+- Mecanismo candidato: escreve em todos os bits mas le so bit0 => increments corrompem bits altos do marcador => shade EQUAL(mask=0xFF, ref=marker) nunca casa => 0 pixels iluminados, sem GL error. Explica por que flag ON (12-05) ainda dava sala escura.
+- Contexto de risco: omniparts rodam por accum_spot.cpp (tag=spot) que tem hacks Android C14/C12/C16/T2 no caminho OMNIPART. Eixo de leitura = set_Stencil no GL + literais em accum_spot.cpp.
+- Bloco read-only: (1) assinatura set_Stencil GL; (2) mapeamento glStencilMask/glStencilValueMask/glStencilFunc; (3) assinatura D3D de referencia; (4) literais reais em accum_spot.cpp; (5) contraste accum_point.cpp; (6) rotulos mask/wmask do log; (7) git log -S; (8) marker= nos logs C14/SPOTLIGHT3 OMNIPART.
+- Arvore pos-bloco: (i) wrapper GL inverte write/read => fixo cirurgico no mapeamento. (ii) literais de accum_spot.cpp trocados nos hacks => fixo nos calls OMNIPART. (iii) ordem correta mas ref/marker inconsistentes => seguir para dwLightMarkerID/wrap 8-bit. Em todos os casos ainda read-first ate fechar o mecanismo; sessao so depois, se necessario, e para medir conserto, nao para descobrir causa.
+- color=255 (F2) segue SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STENCIL-ABI-ROOT-PROBE (20270101_121018)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Estado anterior: stencil existe (stencilSize=8, stencilObj=2, fbStatus=0x8CD5 COMPLETE, err=0x0). NAO e ausencia de buffer.
+- Anomalia central: P3-mask-back loga readMask=0x01 writeMask=0xFF; Carmack canônico espera writeMask=0x01 readMask=0xFF.
+- Wrapper GL parece internamente consistente: _mask -> glStencilFunc(readMask), _writemask -> glStencilMask(writeMask).
+- Duas raizes candidatas:
+  A) ABI mismatch backend-wide: codigo compartilhado escrito contra ordem D3D (writeMask,readMask,fail,zfail,pass), GL usa (readMask,writeMask,fail,pass,zfail). Isso quebraria volumes de luz silenciosamente.
+  B) Literais errados localizados nos hacks OMNIPART de accum_spot.cpp (C14/C16/T2).
+- Este bloco read-only compara: definicoes set_Stencil em GL/D3D/DX11, chamada SetStencil real, mapeamento glStencilFunc/Mask/Op, blocos exatos accum_spot/accum_point, call sites STENCILDIAG, git log, marker= OMNIPART.
+- Se A confirmado: conserto cirurgico no wrapper GL (alinhar ordem/semantica ao D3D) ou adapter central; nao patchar cada call site.
+- Se B confirmado: conserto localizado nos literais/passes OMNIPART em accum_spot.cpp.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco STENCIL-VOLUME-MECHANISM-PROBE (20270101_122308)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- CORRECAO HONESTA: hipotese de inversao mask/writemask no wrapper GL foi refutada. GL e DX11 usam mesma assinatura: (enable,func,ref,mask,writemask,fail,pass,zfail). O estado P3 observado corresponde aos call sites XRay.
+- Estado atual: stencil existe, FB completo, luzes estaticas chegam ao accum, mas nao iluminam. Defeito esta no mecanismo do volume pos-accum.
+- Suspeitos priorizados:
+  1) ConvertStencilOp/ConvertCmpFunction mapeamento errado (REPLACE/KEEP/LEQUAL/EQUAL).
+  2) Cull mode/winding invertido no port GL (D3DCULL_CW/CCW vs GL_FRONT/BACK + frontFace/projection flip).
+  3) Depth state errado nos mask passes (zfail REPLACE depende de depth fail correto).
+  4) Scissor/DBT cortando draw_volume.
+  5) Shader/elemento de acumulacao OMNIPART errado (s_point/s_accum_point/C14/C16/T2).
+  6) dwLightMarkerID inconsistente ou bit 7/MSAA interferindo.
+- Este bloco read-only le: STENCILDIAG2 depth/cull/blend; Convert*; set_CullMode; blocos exatos accum_spot/accum_point; enable_scissor/dbt/draw_volume; dwLightMarkerID; phase_accumulator; git log curto.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco CULL-FRONTFACE-ROOT-PROBE (20270101_123635)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Novo suspeito principal: frontFace=GL_CCW no OpenGL, enquanto convencao D3D/XRay parece tratar CULL_CW=back e CULL_CCW=front. Se ConvertCullMode nao compensar, passes de mascara do volume ficam invertidos.
+- Mecanismo candidato: back/front faces trocadas no Carmack reverse => stencil nao marca interior correto => shade EQUAL(dwLightMarkerID) nunca casa => luz entra no accum mas nao ilumina, sem GL error.
+- Este bloco read-only le: ConvertCullMode, set_CullMode GL, glFrontFace, STENCILDIAG2 por pt, STENCILDIAG por pt, sequencia cull/stencil/draw_volume em accum_spot/accum_point, phase_accumulator, draw_volume, git log.
+- Decisao: se P3-mask-back/P3-mask-front mostrarem cull invertido ou ConvertCullMode mapear semanticamente errado, causa raiz = cull/front-face port bug. Conserto cirurgico no backend GL (ConvertCullMode ou glFrontFace global, apos auditar).
+- Se cull estiver correto, proximo eixo: depthFunc/depthWrite/colorMask/blend nos P3, scissor/DBT, shader OMNIPART, dwLightMarkerID.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-PATH-PROJECTION-FLIP (20270101_165732)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- ConvertCullMode nao parece invertido por si so: D3DCULL_CW->GL_BACK e D3DCULL_CCW->GL_FRONT podem estar corretos se faces front D3D forem back GL. P3-mask-back/front observados sao coerentes com back/front.
+- Mas nao ha glFrontFace no renderer GL; permanece risco de flip de projecao/view invalidar winding. Precisa confirmar.
+- ACHADO CRITICO: log_stencil_diag P3 aparece em accum_point.cpp, mas OMNIPART falhantes rodam por accum_spot.cpp (tag=spot type=3). Se accum_spot nao tem log_stencil_diag, os P3 observados podem nao cobrir as lampadas escuras.
+- Proximo read-only: confirmar call sites log_stencil_diag; ler accum_spot 100-330 e 500-610; extrair secoes G/H/I/J/K do REP anterior; corrigir STENCILDIAG2 para P3-shade/depthWrite/blend/colorMask; procurar flips de projecao; ler draw_volume e shader selection OMNIPART.
+- Arvore: (1) accum_spot sem estado correto/sem instrumentacao => patch localizado ou instrumentacao minima. (2) accum_spot correto mas projecao inverte winding => fix backend-wide de frontFace/cull. (3) P3-shade/depth/color errado => fix de estado do accumulator. (4) tudo correto no codigo => sessao minima diagnostica somente para medir OMNIPART, com autorizacao.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-VS-POINT-DIFF (20270101_171134)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Metodo corrigido: NAO ler fragmentos no chat. Script redutor extrai so os fatos decisivos.
+- Pergunta unica: qual a DIFERENCA ESTRUTURAL entre POINT (funciona) e OMNIPART/SPOT (falha)?
+- Se diferenca for estrutural (spot-projetivo em luz esferica): bug de design do caminho.
+- Se diferenca for pontual (estado GL faltando): patch cirurgico.
+- Se SPOT nao tem log_stencil_diag: leitura de codigo NAO resolve; precisa runtime.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-OPENCODE-TASK-PREP (20270101_175453)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Metodo corrigido: chat nao recebe mais fragmentos de codigo. Trabalho pesado vai para script redutor + Opencode.
+- Redutor fechou: OMNI/SPOT em accum_spot.cpp tem log_stencil_diag=0, returns=2, shadow_constants=10, g_accum_point=3; POINT em accum_point.cpp tem log_stencil_diag=10, shadow_constants=0, returns=0.
+- Conclusao: leitura fragmentada nao resolve. Precisa de mapa completo do caminho OMNIPART + instrumentacao runtime ou patch de falsificacao.
+- Task criada para Opencode: /sdcard/XRay/debug/opencode_tasks/omni_state_machine_and_instrumentation_plan.md
+- Saidas esperadas do Opencode: summary <=80 linhas, report completo, diff de instrumentacao, diff opcional force-point-path.
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+
+## Bloco OMNI-INSTRUMENTATION-NEXT-ACTION (20270101_183701)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Opencode fechou o mapa estrutural do caminho OMNIPART em accum_spot.cpp.
+- Fato: existem 2 caminhos OMNIPART shadowed (near point-style e far spot-projetivo); nenhum tem log_stencil_diag.
+- Fato: prints originais caem majoritariamente no caminho far (dist ~6.9/8.9), com m_shadow/m_lmap/m_texgen_J.
+- Decisao metodologica: proximo passo nao e mais leitura fragmentada; e medicao runtime via instrumentacao passiva.
+- Recomendado: aplicar dlgfix2_omni_instrumentation_proposed.diff, build GH Actions, 1 sessao curta, redutor de log, decisao.
+- Falsificacao (force point-path) fica como segundo passo, caso a instrumentacao aponte caminho estruturalmente errado ou seja inconclusiva.
+- Runbook criado: /sdcard/XRay/debug/runbooks/omni_instrumentation_runbook.md
+- Nenhum source alterado, nenhum config alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+
+## Bloco OMNI-INSTRUMENTATION-APPLIED (20270101_190259)
+
+- Autorizacao do usuario: AUTORIZO_INSTRUMENTACAO.
+- Acao: aplicar dlgfix2_omni_instrumentation_proposed.diff em accum_spot.cpp.
+- Escopo: apenas logs/contadores de diagnostico; nenhuma alteracao de render state.
+- Backup: src/Layers/xrRender_R2/r3_rendertarget_accum_spot.cpp.pre_omni_instr_20270101_190258.bak
+- Validacao: dry-run ok; nenhum arquivo inesperado; nenhuma remocao nao-comentario.
+- Proximo: commit/push, GitHub Actions build tecnica, sessao curta no interior, reducer de log.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.

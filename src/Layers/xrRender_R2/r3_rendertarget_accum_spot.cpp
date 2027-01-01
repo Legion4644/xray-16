@@ -12,6 +12,11 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
     phase_accumulator(cmd_list);
     // C16-FIX: hoist point-path flag to function scope so it is visible after the mask block.
     bool c16_use_point_path_near_omni = false;
+    static u32 g_omni_shadowed_entries = 0;
+    static u32 g_omni_near_point_path_entries = 0;
+    static u32 g_omni_r1_duplicate_skips = 0;
+    static u32 g_omni_spot_projective_entries = 0;
+    static u32 g_omni_full_sphere_entries = 0;
     RImplementation.Stats.l_visible++;
 
     // *** assume accumulator already setup ***
@@ -21,6 +26,7 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
 #if defined(__ANDROID__) || defined(ANDROID) || defined(PLATFORM_ANDROID)
     if (L && L->flags.bShadow && L->flags.type == IRender_Light::OMNIPART)
     {
+        ++g_omni_shadowed_entries;
         Fvector c14_viewpos;
         Device.mView.transform_tiny(c14_viewpos, L->position);
         float c14_dist = _sqrt(_sqr(c14_viewpos.x) + _sqr(c14_viewpos.y) + _sqr(c14_viewpos.z));
