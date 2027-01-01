@@ -289,6 +289,8 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
         }
         else
         {
+            if (L && L->flags.bShadow && L->flags.type == IRender_Light::OMNIPART && !c16_use_point_path_near_omni)
+                cmd_list.log_stencil_diag("P3-omni-far-mask-back");
             draw_volume(cmd_list, L);
         }
 
@@ -313,6 +315,8 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
         }
         else
         {
+            if (L && L->flags.bShadow && L->flags.type == IRender_Light::OMNIPART && !c16_use_point_path_near_omni)
+                cmd_list.log_stencil_diag("P3-omni-far-mask-front");
             draw_volume(cmd_list, L);
         }
     }
@@ -564,6 +568,8 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
             }
             else
             {
+                if (L && L->flags.bShadow && L->flags.type == IRender_Light::OMNIPART && !c16_use_point_path_near_omni)
+                    cmd_list.log_stencil_diag("P3-omni-far-shade-nonmsaa");
                 draw_volume(cmd_list, L);
                 ++g_omni_spot_projective_entries;
             }

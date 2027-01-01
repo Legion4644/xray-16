@@ -3358,3 +3358,36 @@ tot_new=4.611 vs teto_60fps=16.67
 - HEAD anterior parcial a8e66dea1 nao deve ser usado para build; novo commit substitui logicamente.
 - Proximo: GitHub Actions build tecnica; sessao curta no interior; reducer de log P3-omni.*
 - color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+
+## Bloco OMNI-COVERAGE-CHECK (20270101_194425)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- V3 aplicado: commit d777a062c push OK; auditorias backup->real e HEAD parcial->real passaram.
+- ALERTA METODOLOGICO: contextos impressos sugerem logs P3-omni apenas no caminho near sphere/g_accum_point. Falta confirmar cobertura do caminho far draw_volume, onde estavam as lampadas dist ~6.9/8.9.
+- Este bloco e read-only: classifica cada P3-omni como near_sphere ou far_draw_volume e decide se pode ir para build.
+- Se FAIL_FAR_MISSING_NEAR_ONLY: nao usar build do commit d777a062c para sessao; adicionar logs far antes de build.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-FAR-OPENCODE-TASK-PREP (20270101_194929)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Coverage check falhou: d777a062c instrumenta apenas NEAR sphere/g_accum_point/DU_SPHERE; FAR draw_volume sem P3-omni.
+- Decisao: nao usar build d777a062c para sessao; cancelar/ignorar se ja disparou.
+- Proximo: Opencode executa task ultra-restrita para adicionar apenas P3-omni-far-mask-back/front/shade-nonmsaa.
+- Task: /sdcard/XRay/debug/opencode_tasks/omni_far_instrumentation_v4.md
+- Validacao independente obrigatoria antes de aplicar/commit/push/build.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-FAR-V4-APPLIED (20270101_200305)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Autorizacao previa: AUTORIZO_INSTRUMENTACAO.
+- Acao: aplicar dlgfix2_omni_far_instrumentation_v4.diff em accum_spot.cpp.
+- Escopo: apenas 3 logs FAR OMNIPART antes de draw_volume; nenhuma alteracao de render state.
+- Backup: /data/data/com.termux/files/home/xray-16/src/Layers/xrRender_R2/r3_rendertarget_accum_spot.cpp.pre_omni_far_v4_20270101_200303.bak
+- Validacao independente: patch -F0 ok; git apply --check ok; near intacto; far=1/1/1; total_diag=6; total_omni=6; g_omni_=10; zero remocao; zero adicao fora do escopo.
+- Commit anterior d777a062c era NEAR-only e nao deve ser usado para sessao diagnostica.
+- Proximo: GitHub Actions build tecnica do novo commit; sessao curta no interior; reducer P3-omni-far-*.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
