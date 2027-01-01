@@ -3325,3 +3325,36 @@ tot_new=4.611 vs teto_60fps=16.67
 - Validacao: dry-run ok; nenhum arquivo inesperado; nenhuma remocao nao-comentario.
 - Proximo: commit/push, GitHub Actions build tecnica, sessao curta no interior, reducer de log.
 - color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+
+## Bloco OMNI-INSTR-INCOMPLETE-REGEN-TASK (20270101_191115)
+
+- BUG MEU DE VERIFICACAO: grep -c retorna exit 1 quando conta 0; || echo 0 duplicou o zero; comparacao = "0" falhou; declarou COMPLETA erroneamente. Corrigido para ; true.
+- Verificacao corrigida confirma: instrumentacao INCOMPLETA no commit a8e66dea1. Apenas contadores g_omni_ presentes; log_stencil_diag(P3-omni-*) ausente.
+- Diagnostico do diff: ver diff_contem_log_stencil_diag (resultado acima) para saber se o diff tinha os hunks de log ou se o Opencode gerou diff incompleto.
+- Backup restaurado. Source voltou ao estado pre-instrumentacao.
+- Task criada para Opencode regerar diff completo: /sdcard/XRay/debug/opencode_tasks/omni_instrumentation_diff_regen.md
+- Proximo: Opencode gera dlgfix2_omni_instrumentation_v2.diff; aplicar, validar, commit/push; entao build GH Actions.
+- Build NAO deve ser disparado ate instrumentacao completa confirmada por verificacao corrigida.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+
+## Bloco OMNI-V2-REPAIR-VALIDATION (20270101_193150)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Diagnostico: diff antigo malformado para git apply; patch parcial com fuzz; candidato hunk-a-hunk correto.
+- Acao deste bloco: gerar/validar dlgfix2_omni_instrumentation_v2.diff sem tocar source real.
+- Validacoes: patch -F0, git apply --check, contagens exatas, duplicatas, remocoes, escopo diagnostico.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source real alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-V3-INSTRUMENTATION-APPLIED (20270101_194106)
+
+- Autorizacao previa do usuario: AUTORIZO_INSTRUMENTACAO.
+- Acao: aplicar dlgfix2_omni_instrumentation_v2.diff em accum_spot.cpp com auditoria corrigida.
+- Escopo: apenas logs/contadores diagnosticos; nenhuma alteracao de render state.
+- Backup limpo: /data/data/com.termux/files/home/xray-16/src/Layers/xrRender_R2/r3_rendertarget_accum_spot.cpp.pre_omni_v3_20270101_194105.bak
+- Auditoria primaria backup->real: zero remocao nao-comentario; apenas adicoes diagnosticas; zero duplicatas.
+- Auditoria secundaria HEAD parcial->real: remocoes so aceitas se compensadas por readicoes (net multiset).
+- Contagens finais: log_stencil_diag=3 P3-omni=3 back=1 front=1 shade=1 g_omni_=10 defs=5 incs=5.
+- HEAD anterior parcial a8e66dea1 nao deve ser usado para build; novo commit substitui logicamente.
+- Proximo: GitHub Actions build tecnica; sessao curta no interior; reducer de log P3-omni.*
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.

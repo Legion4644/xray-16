@@ -21,12 +21,12 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
 
     // *** assume accumulator already setup ***
     // *****************************	Mask by stencil		*************************************
+        ++g_omni_shadowed_entries;
     // C14-diag: force standard s_accum_point for near-camera shadowed OMNIPART, bypass L->s_point custom shader.
     bool c14_force_standard_point_shader = false;
 #if defined(__ANDROID__) || defined(ANDROID) || defined(PLATFORM_ANDROID)
     if (L && L->flags.bShadow && L->flags.type == IRender_Light::OMNIPART)
     {
-        ++g_omni_shadowed_entries;
         Fvector c14_viewpos;
         Device.mView.transform_tiny(c14_viewpos, L->position);
         float c14_dist = _sqrt(_sqr(c14_viewpos.x) + _sqr(c14_viewpos.y) + _sqr(c14_viewpos.z));
@@ -183,6 +183,7 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
         if (c16_dist < 2.0f)
         {
             c16_use_point_path_near_omni = true;
+            ++g_omni_near_point_path_entries;
             static bool g_c16_use_point_path_near_omni_logged = false;
             if (!g_c16_use_point_path_near_omni_logged)
             {
@@ -242,6 +243,7 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
                     static_cast<unsigned>(dwLightMarkerID));
                 g_r1_skip_logged = true;
             }
+            ++g_omni_r1_duplicate_skips;
             return;
         }
 
@@ -279,8 +281,10 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
         }
         if (c16_use_point_path_near_omni)
         {
+            cmd_list.log_stencil_diag("P3-omni-mask-back");
             // T2-diag: mask draws full sphere (no flat cap) for near OMNIPART, eliminate inconsistent cap winding.
             cmd_list.set_Geometry(g_accum_point);
+            ++g_omni_full_sphere_entries;
             cmd_list.Render(D3DPT_TRIANGLELIST, 0, 0, DU_SPHERE_NUMVERTEX, 0, DU_SPHERE_NUMFACES);
         }
         else
@@ -302,6 +306,7 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
         }
         if (c16_use_point_path_near_omni)
         {
+            cmd_list.log_stencil_diag("P3-omni-mask-front");
             // T2-diag: mask draws full sphere (no flat cap) for near OMNIPART, eliminate inconsistent cap winding.
             cmd_list.set_Geometry(g_accum_point);
             cmd_list.Render(D3DPT_TRIANGLELIST, 0, 0, DU_SPHERE_NUMVERTEX, 0, DU_SPHERE_NUMFACES);
@@ -543,6 +548,7 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
             cmd_list.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
             if (c16_use_point_path_near_omni)
             {
+                cmd_list.log_stencil_diag("P3-omni-shade");
                 // T2-diag: shade draws full sphere (no flat cap) for near OMNIPART, eliminate inconsistent cap winding.
                 cmd_list.set_Geometry(g_accum_point);
                 cmd_list.Render(D3DPT_TRIANGLELIST, 0, 0, DU_SPHERE_NUMVERTEX, 0, DU_SPHERE_NUMFACES);
@@ -559,6 +565,7 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
             else
             {
                 draw_volume(cmd_list, L);
+                ++g_omni_spot_projective_entries;
             }
         }
         else
