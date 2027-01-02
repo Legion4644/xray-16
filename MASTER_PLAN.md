@@ -3507,3 +3507,67 @@ tot_new=4.611 vs teto_60fps=16.67
 - Sanity esperada com gate ON: near tokens > 0 e far tokens = 0 (far guardado por !c16_use_point_path_near_omni, que vira true).
 - Leitura binaria: ACENDE => B confirmada (matematica de cone em luz esferica). NAO ACENDE => point-style tb quebrado no GL (R1/blend) ou c14 essencial; medir near.
 - color=255 (F2) permanece SEPARADO; nao misturar.
+
+## Bloco INCLUDE-ORDER-PROBE-RESOLVED (20270101_225049)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Probe de ordem de include deu VERDICT=SAFE mas por RAZAO CIRCULAR: PRECEDENT_COUNT=1 era o proprio arquivo patcheado (stdio.h linha 1 = meu patch). Descartado como precedente.
+- Razao VALIDA e independente: PCH_FORCE_STDFX=1 (target_precompile_headers em xrRender_GL:432 e xrRenderPC_R4:47) injeta stdafx.h via -include ANTES do texto do TU -> posicao textual de stdio.h irrelevante.
+- Reforco: stdio.h e auto-contido; FILE/fopen/fclose independem de macros do stdafx. Mesmo sem PCH, stdio.h antes de stdafx.h nunca da erro de compilacao (no max warning nao-suprimido).
+- DECISAO: despachar Android #236 no commit 4dffe8e3f SEM realocar include. Seguro em cenario com/sem PCH.
+- CONTINGENCIA documentada (nao achismo): se build falhar com assinatura de ordem/include (stdafx/C100/cascade de simbolos indefinidos no topo), realocar #include <stdio.h> para depois de stdafx.h (1 linha, logica identica) e re-disparar.
+- Regra nova travada: precedente auto-infligido (o proprio patch) NUNCA conta como precedente; checar PCH + auto-contencao do header.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco GATE-NAO-E-TIMING-E-MECANISMO (20270101_235333)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Sessao #236 (gate fresco ANTES do launch, log novo 23:48, 75681 linhas): far=2856 (!=0) MESMO com arquivo presente. TIMING DO USUARIO REFUTADO POR DADO.
+- Contradicao real: MESMO path /sdcard/XRay/, MESMO processo: render_diag FUNCIONA (log emitido), force NAO (far!=0). Diferenca = MECANISMO DE LEITURA dos dois gates, nao storage nem protocolo.
+- Hipoteses vivas: A) force static 1x congela false no 1o accum_spot (render_diag checado por frame); B) force absoluto vs render_diag relativo (scoped storage no native); C) permissao native vs launcher Java.
+- Proximo passo: bloco read-only XR_DIAG_MECHANISM_DIFF (grep render_diag vs force vs /sdcard/XRay). Decide A/B/C. Em A/B conserto = 1 linha + rebuild final; em C conserto = canal do launcher, zero fopen C++.
+- Pendencias enfileiradas (nao misturar): (1) GL_INVALID_ENUM err=0x500 36x (re-medir com separador na proxima sessao util); (2) awk bloco D do reducer (func reservado) -> corrigir junto com o gate.
+- Build #236 NAO desperdicada: confirmou include stdio linha 1 compila limpo no NDK; confirmou estado GL do point-style (near) CORRETO (cull 0x405/0x404, depth LEQUAL, color 0000, blend 0) = suporte indireto forte a B; pescou GL_INVALID_ENUM.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhuma sessao neste bloco.
+
+## Bloco GATE-PATH-FIX-V2-READY (20270102_000138)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Falha do bloco anterior = BUG DO GERADOR (awk sub(o,n) usou o como regex; FILE* -> * virou quantificador; nao casou; diff vazio). Conceito intacto. Source real NAO tocado (HEAD 4dffe8e3f limpo).
+- Correcao: comparacao string (t==o) + impressao indent+NEW; sem sub() regex. Defesa em profundidade: gate fix_lines>0, candidate new=1/old=0.
+- Dado Termux reforca conserto: /sdcard -> /storage/self/primary; readlink /sdcard = /storage/emulated/0; force_via_storage EXISTE. Falha e especifica do namespace do app (render_diag /storage funciona, force /sdcard nao).
+- Conserto: alinhar fopen do force com o do render_diag (/storage/emulated/0/...rb). 1 linha, delta 0.
+- FIX v2 gerado/validado (read-only): whitelist 1/1, delta 0, zero render state, patch -F0 rc=0, git apply --check rc=0, rej=0, fix_lines=11.
+- DECISION=FIX_READY
+- Se FIX_READY: proximo = AUTORIZO_GATE_PATH_FIX (aplicar+commit+push+build #237+sessao). Esperado far=0.
+- Contingencia se far>0 mesmo com /storage: fallback ler ambos caminhos (1 linha extra) OU canal do launcher (launcher Java ja ve /sdcard/XRay/).
+- Pendencias enfileiradas (nao misturar): (1) GL_INVALID_ENUM err=0x500 36x (re-medir com separador na proxima sessao util); (2) awk bloco D do reducer (func reservado).
+- Regra travada: sub() em awk com padrao contendo metacaracteres NUNCA e seguro p/ troca literal; usar igualdade de string + concat. E gate de diff vazio.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source real alterado, nenhum build/commit/push, nenhuma sessao neste bloco.
+
+## Bloco REDUCER-CORRIGIDO-D-E (20270102_000607)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Pendencia escondida resolvida ANTES do apply: reducer persistido tinha 2 defeitos que morderiam na sessao critica (a unica que fecha a causa).
+- (1) Bloco D: "func" reservado no awk -> syntax error; trocado por "sfunc". Sem isso, perdemos a tabela de stencil do near (critica se prints ficarem escuros).
+- (2) Bloco E: contagem de err por substring "err=0x=" casava "err=0x0" (falso alarme 8231); agora separa err=0x0 de err nao-zero e amostra linhas com pt localizador (os 36 GL_INVALID_ENUM/err=0x500).
+- Bloco B reforado: criterio deterministico far=0 + near>0 = gate engatado; far>0 = GATE_NOT_APPLIED (protocolo, nao causa).
+- Reducer repersistido em omni_far_session_reducer.sh (read-only; nenhum source alterado, nenhum build/commit/push, nenhuma sessao).
+- color=255 (F2) permanece SEPARADO; nao misturar.
+
+## Bloco GATE-PATH-FIX-APPLIED (20270102_001057)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Autorizacao: AUTORIZO_GATE_PATH_FIX (token do usuario).
+- Acao: aplicar dlgfix2_omni_gate_path_fix_v2.diff (troca 1 linha: fopen /sdcard "r" -> /storage/emulated/0 "rb").
+- Causa travada: mesmo instante/processo, render_diag (/storage) funciona, force (/sdcard) nao; unica diferenca = prefixo. /sdcard nao resolve no mount namespace do app native.
+- Backup: /data/data/com.termux/files/home/xray-16/src/Layers/xrRender_R2/r3_rendertarget_accum_spot.cpp.pre_gatepathfix_20270102_001056.bak
+- Revalidacao real: logs inalterados (6/6, near 1/1/1, far 1/1/1); instr_sum=10 (nomes exatos); gate_substr=7 (logica do gate intacta); old_fopen=0 new_fopen=1; inc/c14/cmod=1, cold=0.
+- Auditoria backup->real: 1 remocao (=fopen /sdcard) + 1 adicao (=fopen /storage); zero violacao; zero render state; delta 0 linhas.
+- Proximo: VOCE despacha workflow Android na branch (Run workflow; NAO executar novamente) => run #237 no novo commit.
+- Sessao: touch /storage/emulated/0/XRay/force_omni_point_path.txt E render_diag.txt ANTES do launch; mesmo interior; 30-60s; fechar; reducer corrigido (far=0 esperado).
+- Leitura binaria: far=0 + prints ILUMINADOS => B CONFIRMADA. far=0 + ESCUROS => point-style tb quebrado (medir near, blocos C/D/E). far>0 MESMO com /storage => fallback ler ambos caminhos OU canal do launcher.
+- color=255 (F2) permanece SEPARADO; nao misturar.

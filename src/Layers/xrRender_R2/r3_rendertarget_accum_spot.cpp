@@ -15,7 +15,7 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
     static bool g_omni_force_point_path_checked = false;
     if (!g_omni_force_point_path_checked)
     {
-        FILE* _f = fopen("/sdcard/XRay/force_omni_point_path.txt", "r");
+        FILE* _f = fopen("/storage/emulated/0/XRay/force_omni_point_path.txt", "rb");
         g_omni_force_point_path = (_f != nullptr);
         if (_f) fclose(_f);
         g_omni_force_point_path_checked = true;
