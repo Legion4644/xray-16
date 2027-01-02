@@ -3391,3 +3391,119 @@ tot_new=4.611 vs teto_60fps=16.67
 - Commit anterior d777a062c era NEAR-only e nao deve ser usado para sessao diagnostica.
 - Proximo: GitHub Actions build tecnica do novo commit; sessao curta no interior; reducer P3-omni-far-*.
 - color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+
+## Bloco OMNI-CHECKS-RED-ISOLATION (20270101_202609)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Commit 86a104bec no remote OK (push confirmado). Selo de checks = VERMELHO 23/60.
+- NAO confirmado ainda se a falha atinge o job Android/OpenGL (o unico que importa para o objetivo).
+- Fato dos probes: mismatch de assinatura log_stencil_diag: GL=1 param (glR_Backend_Runtime.h:21), DX11=2 params (dx11R_Backend_Runtime.h:453). Chamadas novas em accum_spot.cpp usam 1 param.
+- accum_point.cpp JA usava 1 param antes (commit 0eb02d295, "for GL renderer"); logo as 23 falhas podem ser preexistentes/gating, nao necessariamente do FAR.
+- Experimento decisivo (browser, sem log): comparar checks de e84cb8b45 (base), d777a062c (+NEAR), 86a104bec (+FAR).
+- Regra: se job Android/GL passar em 86a104bec -> seguir para sessao; falhas em outros targets = ruido de matriz (documentar, nao bloquear).
+- Regra: se job Android/GL falhar -> copiar ~10 linhas de erro; corrigir gating/assinatura com #ifdef minimo, sem tocar render state.
+- Proxima acao do usuario: listar jobs+status de 86a104bec e d777a062c no browser; identificar job Android/GL.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-CHECKS-CORRECTION-ANDROID-MANUAL (20270101_202909)
+
+- CORRECAO DE PREMISSA: o selo vermelho 23/60 no 86a104bec NAO e do workflow Android. Print do usuario prova que Android e workflow_dispatch manual e o ultimo run (#234) foi no e84cb8b (base limpa), ha 2 dias, com Sucesso + 2 artefatos.
+- Fato: os 23/60 sao checks automaticos de outros targets (Windows/Linux/DX11). Irrelevantes para o objetivo (APK Android/GL). Documentados como ruido de matriz.
+- Risco evitado: botao "Executar novamente" do #234 rebuilda e84cb8b SEM instrumentacao FAR. NAO usar. Disparar via Run workflow na branch (pega HEAD remoto = 86a104bec).
+- Assinatura: build Android usa xrRenderGL, log_stencil_diag de 1 param (glR_Backend_Runtime.h:21); chamadas FAR usam 1 param; deve compilar. Falhas DX11 (2 params) nao afetam Android.
+- Proxima acao: confirmar HEAD remoto = 86a104bec (probe ls-remote); disparar Android manualmente na branch; aguardar run novo; trazer run#/commit/status/artefatos (ou 10 linhas de erro se falhar).
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco ANDROID-RUN235-DISPATCHED (20270101_203619)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Workflow Android #235 disparado manualmente (workflow_dispatch) no commit 86a104bec, branch diag/dlgms-menu60-20261228_124931.
+- Job: Android arm64-v8a API 26 (NDK + APK). Status no momento do registro: Em processamento (fila de runner, duracao 0s aparente = normal).
+- Este run substitui o #234 (que era base limpa e84cb8b, SEM instrumentacao). NAO usar APK do #234.
+- Expectativa: ~12min de build apos sair da fila. Ao final, trazer run#/commit/status/artefatos (Sucesso) ou 10 linhas de erro (Falha).
+- Se Sucesso: proximo passo = instalar APK 86a104bec, armar /sdcard/XRay/render_diag.txt, sessao curta no interior, reducer P3-omni-far-*.
+- Se Falha: copiar ~10 linhas do erro do job Android; corrigir gating/assinatura com #ifdef minimo, sem tocar render state; re-disparar.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco ANDROID-RUN235-SUCCESS (20270101_204750)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Android #235 no commit 86a104bec: SUCESSO (9min32s), 2 artefatos. Job Android arm64-v8a API 26 (NDK + APK) passou.
+- Confirma plano A: assinatura GL de 1 param compila com chamadas FAR; os 23/60 vermelhos eram ruido de matriz (DX11/D3D9 = 2 params), nao bloqueiam Android.
+- APK util = artefato do #235 (86a104bec). NAO usar APK do #234 (e84cb8b, sem instrumentacao).
+- Proximo passo: sessao diagnostica curta no MESMO interior dos prints (lampadas dist ~6.9/8.9), com gate /sdcard/XRay/render_diag.txt armado; capturar 3 prints; fechar; rodar reducer FAR corrigido; trazer so saida curta.
+- Regra: nenhuma alteracao de render state antes do log FAR. Sessao e so medicao.
+- color=255 (F2) permanece SEPARADO em type=1 shadow=0; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push neste bloco.
+
+## Bloco SCISSOR-TRANSFORM-HYPOTHESIS (20270101_212413)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- LOG FAR PROVOU estado GL dos 3 passes far CORRETO: cull BACK/FRONT/BACK, masks LEQUAL dw0 color0000 blend0, shade ALWAYS dw0 color1111 blend ONE+ONE ADD. FB 0x8CD5, err 0x0, 952x3 simetrico.
+- Hints apagados: SAME_CULL, MASK_DEPTH_ALWAYS, MASK_COLOR_WRITE, SHADE_DEPTH_WRITE, SHADE_NO_BLEND. Causa FORA do medido.
+- Candidatos: (1) scissor Y-flip D3D-top-left vs GL-bottom-left cortando rasterizacao [MAIS PROVAVEL, classico de port]; (2) ops [improvavel, cadeia ja validada]; (3) transform degenerada do draw_volume far.
+- Este bloco read-only NAO busca erro no codigo; verifica hipotese de conversao scissor (log nao mede) + transform do volume. Escopo: enable_scissor, set_Scissor GL, draw_volume, glViewport/flip.
+- Decisao: se set_Scissor GL sem flip de Y e enable_scissor usa rect top-left -> causa=scissor flip ausente; patch cirurgico glScissor(x,H-y-h,w,h). Se flip presente -> refutado; v5 mede scissor box real + ops em runtime.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco OMNI-GEOM-SCISSOR-CLOSE (20270101_215845)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- REFUTADO por dado: set_Scissor(Irect*) no GL TEM flip Y (glR_Backend_Runtime.h:694/697). Hipotese scissor-flip-ausente morta.
+- SetViewport global sem flip, mas full-screen nao precisa. SetViewportScissor sem flip e helper so de shadow-map cell (confirmar que accum_spot nao chama).
+- LOG FAR provou estado GL dos 3 passes correto; causa e o que o log NAO mede: (A) geometria far, (B) constantes/shader far, (C) rect do enable_scissor.
+- Candidato mais elegante: (A) g_accum_omnipart/DU_SPHERE_PART pode nao existir/vazio no GL; near usa g_accum_point/DU_SPHERE (geometria diferente). Se far nao rasteriza, sala escura sem erro/estado errado.
+- Este bloco read-only fecha (A) existencia/criacao de g_accum_omnipart e (C) corpo do enable_scissor; da indicio leve em (B). Nao e varredura: escopo em 3 simbolos + 1 funcao.
+- Se (A)/(C) nao fecharem: proximo passo e RUNTIME (medir scissor box efetivo + se volume rasterizou + constantes). Nao fingirei que leitura resolve tudo.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco FORCE-PP-VALIDATE (20270101_220315)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- (A) geometria far REFUTADA por dado: g_accum_omnipart criado (r2_rendertarget.cpp:494-495); DU_SPHERE_PART valido (82/160). Proxy omni_create_hits=0 era falso negativo.
+- (C) scissor REFUTADA por dado: enable_scissor faz return near_intersect ANTES do #if 0; bloco set_Scissor(&R) esta compilado FORA. Hint C era enganoso.
+- (B) VIVA e forte: caminho far OMNIPART usa SE_MASK_SPOT + shader s_spot + m_texgen_J/m_shadow/m_lmap = matematica de CONE aplicada a luz ESFERICA. Log de estado GL nao mede constantes/shader.
+- Regra nova: proxy de grep nunca fecha hipotese sozinho; sempre ler corpo por baixo (#if 0, guards, criacao real).
+- Proximo passo: experimento de falsificacao binario via force_point_path (forca OMNIPART p/ point-style atras de gate). Este bloco so VALIDA se o diff velho aplica no source atual.
+- DECISION=NEEDS_REGEN
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco FORCE-PP-V2-BUILD-SAFE (20270101_223142)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- CORRECAO: bloco anterior deu V2_READY (whitelist 11/1 limpa) mas o append do master plan quebrou por citacao (EOF linha 213); artefatos de validacao estavam OK, registro nao. Este bloco refaz tudo limpo.
+- WARN <stdio> tratado: #include <stdio.h> adicionado sempre (header-guarded => no-op se ja presente, corrige se faltar; dependencia de compilacao do gate, nao render state).
+- PENDENCIA OCULTA tratada: probe de c14_force_standard_point_shader (existencia + primeira linha vs linha da condicao). Linha c14 incluida SOMENTE se em escopo antes da condicao; senao omitida e experimento testa reroteamento puro pela condicao.
+- Probe: stdio_direct=0
+0 stdio_symbols=0
+0 cond_line=183 c14_count=6 c14_first=26 C14_INCLUDED=1
+- V2 regenerado: patch -F0 rc=0; git apply --check rc=0; rej=0; remocoes=1; adicoes=12 (esperado 12); zero render state; include/gate/cond/c14 unicos.
+- Sem gate (arquivo ausente) => comportamento identico ao base; v2 nao muda render de luz normal.
+- DECISION=V2_READY_BUILD_SAFE
+- Se V2_READY_BUILD_SAFE: proximo = AUTORIZO_FALSIFICACAO (aplicar+commit+push+build+sessao com force_omni_point_path.txt + render_diag.txt). Pergunta binaria: sala acende com OMNIPART->point-style?
+- Nuance: nao-acender nao refuta B isoladamente; pode indicar near quebrado (R1/blend) ou c14 essencial. Investigar em seguida.
+- color=255 (F2) permanece SEPARADO; nao misturar.
+- Nenhum source real alterado, nenhum build/commit/push, nenhum jogo aberto neste bloco.
+
+## Bloco FALSIFICACAO-FORCE-PP-APPLIED-V2 (20270101_224309)
+
+- Foco: iluminacao dinamica em interiores (Camada2 pos-accum).
+- Autorizacao: AUTORIZO_FALSIFICACAO (token do usuario).
+- CORRECAO DE AUDITOR: bloco anterior deu FAIL_AFTER_APPLY por FALSO POSITIVO. A check usava substring generica g_omni_=10, mas o gate introduz g_omni_force_point_path/_checked (+7 ocorrencias) -> 17. Os 5 contadores reais NAO foram tocados. Auditor corrigido: soma dos 5 nomes exatos (1 def + 1 inc cada = 10), sem colisao com o gate.
+- V2 NAO regenerado: mesmo diff ja validado reaproveitado (whitelist 12/1 limpa, zero render state, tokens corretos). Bug era da heuristica, nao do patch.
+- Acao: aplicar dlgfix2_omni_force_point_path_v2.diff (gate fopen + include stdio + c14-forcar + condicao ||gate).
+- Escopo: falsificacao binaria; SEM o arquivo-gate o comportamento e identico ao base (||false e c14 nao dispara).
+- Backup: /data/data/com.termux/files/home/xray-16/src/Layers/xrRender_R2/r3_rendertarget_accum_spot.cpp.pre_falsif_v2_20270101_224308.bak
+- Revalidacao real: logs inalterados (6/6, near 1/1/1, far 1/1/1); instr_sum=10 (nomes exatos); tokens falsif unicos (include/gate/cond/c14=1/1/1/1; cond_original=0).
+- Auditoria backup->real: 1 remocao (=condicao, intencional) + 12 adicoes whitelist; zero violacao; zero render state; delta +12 linhas.
+- Proximo: VOCE despacha workflow Android na branch (Run workflow; NAO executar novamente) => run #236 no novo commit.
+- Sessao: touch /sdcard/XRay/force_omni_point_path.txt E /sdcard/XRay/render_diag.txt ANTES de abrir; mesmo interior; 30-60s; fechar; reducer.
+- Sanity esperada com gate ON: near tokens > 0 e far tokens = 0 (far guardado por !c16_use_point_path_near_omni, que vira true).
+- Leitura binaria: ACENDE => B confirmada (matematica de cone em luz esferica). NAO ACENDE => point-style tb quebrado no GL (R1/blend) ou c14 essencial; medir near.
+- color=255 (F2) permanece SEPARADO; nao misturar.

@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "stdafx.h"
 #include "log_light_diag.h"
 #include "Layers/xrRender/du_cone.h"
@@ -9,6 +10,16 @@ namespace xray::render::RENDER_NAMESPACE
 
 void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
 {
+    // FORCE-PP-diag: gate to reroute ALL shadowed OMNIPART through point-style path.
+    static bool g_omni_force_point_path = false;
+    static bool g_omni_force_point_path_checked = false;
+    if (!g_omni_force_point_path_checked)
+    {
+        FILE* _f = fopen("/sdcard/XRay/force_omni_point_path.txt", "r");
+        g_omni_force_point_path = (_f != nullptr);
+        if (_f) fclose(_f);
+        g_omni_force_point_path_checked = true;
+    }
     phase_accumulator(cmd_list);
     // C16-FIX: hoist point-path flag to function scope so it is visible after the mask block.
     bool c16_use_point_path_near_omni = false;
@@ -180,7 +191,8 @@ void CRenderTarget::accum_spot(CBackend& cmd_list, light* L)
         Fvector c16_viewpos;
         Device.mView.transform_tiny(c16_viewpos, L->position);
         float c16_dist = _sqrt(_sqr(c16_viewpos.x) + _sqr(c16_viewpos.y) + _sqr(c16_viewpos.z));
-        if (c16_dist < 2.0f)
+            if (g_omni_force_point_path) c14_force_standard_point_shader = true;
+        if (c16_dist < 2.0f || g_omni_force_point_path)
         {
             c16_use_point_path_near_omni = true;
             ++g_omni_near_point_path_entries;
